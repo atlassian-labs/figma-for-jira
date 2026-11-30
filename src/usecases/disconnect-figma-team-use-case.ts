@@ -1,12 +1,15 @@
 import { ForbiddenByFigmaUseCaseResultError } from './errors';
 
-import type { ConnectInstallation } from '../domain/entities';
+import type { ConnectInstallation, FigmaTeam } from '../domain/entities';
 import {
 	figmaService,
 	UnauthorizedFigmaServiceError,
 } from '../infrastructure/figma';
 import { ConfigurationState, jiraService } from '../infrastructure/jira';
-import { figmaTeamRepository } from '../infrastructure/repositories';
+import {
+	figmaTeamRepository,
+	NotFoundRepositoryError,
+} from '../infrastructure/repositories';
 
 export const disconnectFigmaTeamUseCase = {
 	/**
@@ -14,18 +17,28 @@ export const disconnectFigmaTeamUseCase = {
 	 */
 	execute: async (teamId: string, connectInstallation: ConnectInstallation) => {
 		try {
-			const figmaTeam =
-				await figmaTeamRepository.getByTeamIdAndConnectInstallationId(
-					teamId,
-					connectInstallation.id,
+			let figmaTeam: FigmaTeam | undefined;
+			try {
+				figmaTeam =
+					await figmaTeamRepository.getByTeamIdAndConnectInstallationId(
+						teamId,
+						connectInstallation.id,
+					);
+			} catch (e: unknown) {
+				if (!(e instanceof NotFoundRepositoryError)) {
+					throw e;
+				}
+				// A repeated disconnect may refer to an already removed team connection.
+			}
+
+			if (figmaTeam) {
+				await figmaService.tryDeleteWebhook(
+					figmaTeam.webhookId,
+					figmaTeam.adminInfo,
 				);
 
-			await figmaService.tryDeleteWebhook(
-				figmaTeam.webhookId,
-				figmaTeam.adminInfo,
-			);
-
-			await figmaTeamRepository.delete(figmaTeam.id);
+				await figmaTeamRepository.delete(figmaTeam.id);
+			}
 
 			const configuredTeams =
 				await figmaTeamRepository.findManyByConnectInstallationId(
