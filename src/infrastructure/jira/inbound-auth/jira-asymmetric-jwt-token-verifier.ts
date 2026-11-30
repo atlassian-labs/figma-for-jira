@@ -72,7 +72,7 @@ export class JiraAsymmetricJwtTokenVerifier {
 			pathname?: string;
 			query?: Record<string, unknown>;
 		},
-	): Promise<void> => {
+	): Promise<JiraAsymmetricJwtClaims> => {
 		const tokenSigningAlgorithm = getAlgorithm(token) as unknown;
 
 		if (!isEnumValueOf(AsymmetricAlgorithm, tokenSigningAlgorithm)) {
@@ -107,6 +107,8 @@ export class JiraAsymmetricJwtTokenVerifier {
 			verifiedClaims,
 			getOriginalConnectAppBaseUrl(),
 		);
+
+		return verifiedClaims;
 	};
 }
 

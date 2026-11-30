@@ -51,15 +51,40 @@ export class ConnectInstallationRepository {
 		return this.mapToDomainModel(dbModel);
 	};
 
+	getByForgeInstallationId = async (
+		forgeInstallationId: string,
+	): Promise<ConnectInstallation | null> => {
+		const row = await prismaClient.get().connectInstallation.findUnique({
+			where: { forgeInstallationId },
+		});
+		return row && this.mapToDomainModel(row);
+	};
+
 	upsert = async (
 		installation: ConnectInstallationCreateParams,
 	): Promise<ConnectInstallation> => {
-		const dbModel = await prismaClient.get().connectInstallation.upsert({
+		const installations = prismaClient.get().connectInstallation;
+		const upsert = installations.upsert({
 			create: installation,
 			update: installation,
 			where: { clientKey: installation.clientKey },
 		});
-		return this.mapToDomainModel(dbModel);
+		if (!installation.forgeInstallationId) {
+			return this.mapToDomainModel(await upsert);
+		}
+
+		// A Jira site import can retain the Forge installation ID but change the Connect clientKey.
+		const [, row] = await prismaClient.get().$transaction([
+			installations.updateMany({
+				where: {
+					forgeInstallationId: installation.forgeInstallationId,
+					clientKey: { not: installation.clientKey },
+				},
+				data: { forgeInstallationId: null },
+			}),
+			upsert,
+		]);
+		return this.mapToDomainModel(row);
 	};
 
 	/**

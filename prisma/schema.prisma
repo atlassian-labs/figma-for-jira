@@ -11,6 +11,7 @@ model ConnectInstallation {
   id                         BigInt                       @id @default(autoincrement())
   key                        String
   clientKey                  String                       @unique @map("client_key")
+  forgeInstallationId        String?                      @unique @map("forge_installation_id")
   sharedSecret               String                       @map("shared_secret")
   baseUrl                    String                       @map("base_url")
   displayUrl                 String                       @map("display_url")

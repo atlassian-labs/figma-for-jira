@@ -11,13 +11,16 @@ import app from '../../../app';
 import { buildAppUrl, getConfig } from '../../../config';
 import {
 	generateAssociatedFigmaDesign,
+	generateAssociatedFigmaDesignCreateParams,
 	generateConnectInstallationCreateParams,
+	generateFigmaFileWebhook,
 	generateFigmaOAuth2UserCredentialCreateParams,
 	generateFigmaTeam,
 } from '../../../domain/entities/testing';
 import {
 	associatedFigmaDesignRepository,
 	connectInstallationRepository,
+	figmaFileWebhookRepository,
 	figmaOAuth2UserCredentialsRepository,
 	figmaTeamRepository,
 } from '../../../infrastructure/repositories';
@@ -30,9 +33,11 @@ import {
 
 describe('/lifecycleEvents', () => {
 	describe('/installed', () => {
-		it('should create a connect installation record', async () => {
+		it('maps a Forge upgrade to the existing Connect installation', async () => {
 			const clientKey = uuidv4();
+			const installationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
 			const installedRequest = generateInstalledConnectLifecycleEventRequest({
+				key: getConfig().app.key,
 				clientKey,
 			});
 			const keyId = uuidv4();
@@ -48,29 +53,73 @@ describe('/lifecycleEvents', () => {
 				baseUrl: getConfig().app.baseUrl,
 			});
 
-			mockConnectGetKeyEndpoint({
-				baseUrl: getConfig().jira.connectKeyServerUrl,
-				keyId,
-				response: publicKey,
-				status: HttpStatusCode.Ok,
-			});
+			const install = (body: typeof installedRequest) => {
+				mockConnectGetKeyEndpoint({
+					baseUrl: getConfig().jira.connectKeyServerUrl,
+					keyId,
+					response: publicKey,
+					status: HttpStatusCode.Ok,
+				});
+				return request(app)
+					.post(buildAppUrl('lifecycleEvents/installed').pathname)
+					.set('Authorization', `JWT ${jwtToken}`)
+					.send(body)
+					.expect(HttpStatusCode.NoContent);
+			};
 
-			await request(app)
-				.post(buildAppUrl('lifecycleEvents/installed').pathname)
-				.set('Authorization', `JWT ${jwtToken}`)
-				.send(installedRequest)
-				.expect(HttpStatusCode.NoContent);
+			await install(installedRequest);
+			const existing =
+				await connectInstallationRepository.getByClientKey(clientKey);
+			const design = await associatedFigmaDesignRepository.upsert(
+				generateAssociatedFigmaDesignCreateParams({
+					connectInstallationId: existing.id,
+				}),
+			);
+			const webhook = await figmaFileWebhookRepository.upsert(
+				generateFigmaFileWebhook({
+					fileKey: design.designId.fileKey,
+					createdBy: {
+						atlassianUserId: uuidv4(),
+						connectInstallationId: existing.id,
+					},
+				}),
+			);
 
+			const upgraded = {
+				...installedRequest,
+				installationId,
+				sharedSecret: uuidv4(),
+			};
+			await install(upgraded);
 			expect(
-				await connectInstallationRepository.getByClientKey(clientKey),
+				await connectInstallationRepository.getByForgeInstallationId(
+					installationId,
+				),
 			).toEqual({
-				id: expect.anything(),
+				id: existing.id,
 				key: installedRequest.key,
 				clientKey: installedRequest.clientKey,
-				sharedSecret: installedRequest.sharedSecret,
+				sharedSecret: upgraded.sharedSecret,
 				baseUrl: installedRequest.baseUrl,
 				displayUrl: installedRequest.displayUrl,
 			});
+
+			const rotatedSecret = uuidv4();
+			await install({
+				...installedRequest,
+				installationId: null,
+				sharedSecret: rotatedSecret,
+			});
+			expect(
+				await connectInstallationRepository.getByForgeInstallationId(
+					installationId,
+				),
+			).toMatchObject({ id: existing.id, sharedSecret: rotatedSecret });
+
+			expect(await associatedFigmaDesignRepository.getAll()).toEqual([design]);
+			expect(
+				await figmaFileWebhookRepository.findByWebhookId(webhook.webhookId),
+			).toEqual(webhook);
 		});
 
 		it('should respond 401 when JWT token is invalid (unknown issuer)', async () => {

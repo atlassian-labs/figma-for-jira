@@ -12,14 +12,23 @@ import type {
 	UninstalledConnectLifecycleEventRequest,
 } from './types';
 
+import { getConfig } from '../../../config';
 import type { ConnectInstallationCreateParams } from '../../../domain/entities';
 import { installedUseCase, uninstalledUseCase } from '../../../usecases';
+import { UnauthorizedResponseStatusError } from '../../errors';
 import { requestSchemaValidationMiddleware } from '../../middleware';
 import { jiraAsymmetricJwtAuthenticationMiddleware } from '../../middleware/jira';
 
 export const lifecycleEventsRouter = Router();
 
 lifecycleEventsRouter.use(jiraAsymmetricJwtAuthenticationMiddleware);
+
+const isClientKeyOfAuthenticatedTenant = (
+	clientKey: string,
+	res: ConnectLifecycleEventResponse,
+): boolean => clientKey === res.locals.atlassianClientKey;
+
+const isEventForThisApp = (key: string): boolean => key === getConfig().app.key;
 
 /**
  * Handles an "Installed" lifecycle event.
@@ -36,10 +45,27 @@ lifecycleEventsRouter.post(
 		res: ConnectLifecycleEventResponse,
 		next: NextFunction,
 	) => {
+		if (!isEventForThisApp(req.body.key)) {
+			return next(
+				new UnauthorizedResponseStatusError(
+					'The `key` does not match this Connect app.',
+				),
+			);
+		}
+
+		if (!isClientKeyOfAuthenticatedTenant(req.body.clientKey, res)) {
+			return next(
+				new UnauthorizedResponseStatusError(
+					'The `clientKey` does not match the authenticated Atlassian tenant.',
+				),
+			);
+		}
+
 		const installation: ConnectInstallationCreateParams = {
 			key: req.body.key,
 			clientKey: req.body.clientKey,
 			sharedSecret: req.body.sharedSecret,
+			forgeInstallationId: req.body.installationId ?? undefined,
 			baseUrl: req.body.baseUrl,
 			// displayUrl should be set to baseUrl if value is not present in request
 			// docs https://developer.atlassian.com/cloud/jira/platform/connect-app-descriptor/#lifecycle-http-request-payload
@@ -86,6 +112,23 @@ lifecycleEventsRouter.post(
 		next: NextFunction,
 	) => {
 		const { clientKey } = req.body;
+
+		if (!isEventForThisApp(req.body.key)) {
+			return next(
+				new UnauthorizedResponseStatusError(
+					'The `key` does not match this Connect app.',
+				),
+			);
+		}
+
+		if (!isClientKeyOfAuthenticatedTenant(clientKey, res)) {
+			return next(
+				new UnauthorizedResponseStatusError(
+					'The `clientKey` does not match the authenticated Atlassian tenant.',
+				),
+			);
+		}
+
 		uninstalledUseCase
 			.execute(clientKey)
 			.then(() => res.sendStatus(HttpStatusCode.NoContent))

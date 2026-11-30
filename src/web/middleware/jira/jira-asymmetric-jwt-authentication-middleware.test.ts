@@ -17,11 +17,22 @@ describe('jiraAsymmetricJwtAuthenticationMiddleware', () => {
 			},
 		} as Request;
 		const next = jest.fn();
-		jest.spyOn(jiraAsymmetricJwtTokenVerifier, 'verify').mockResolvedValue();
+		const claims = {
+			iss: 'jira-client-key',
+			iat: 1,
+			exp: 2,
+			qsh: 'hash',
+			aud: 'app',
+		};
+		jest
+			.spyOn(jiraAsymmetricJwtTokenVerifier, 'verify')
+			.mockResolvedValue(claims);
+		const response = { locals: {} } as Response;
 
-		jiraAsymmetricJwtAuthenticationMiddleware(request, {} as Response, next);
+		jiraAsymmetricJwtAuthenticationMiddleware(request, response, next);
 		await flushMacrotaskQueue();
 
+		expect(response.locals.atlassianClientKey).toBe(claims.iss);
 		expect(next).toHaveBeenCalledWith();
 		expect(jiraAsymmetricJwtTokenVerifier.verify).toHaveBeenCalledWith(
 			token,

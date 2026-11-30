@@ -7,6 +7,8 @@ import { UnauthorizedResponseStatusError } from '../../errors';
 /**
  * Authenticates requests using an asymmetric JWT token.
  *
+ * Stores the authenticated tenant's `iss` claim in `res.locals.atlassianClientKey`.
+ *
  * @remarks
  * Asymmetric JWT tokens are sent with lifecycle callback events by Jira server.
  *
@@ -25,7 +27,10 @@ export const jiraAsymmetricJwtAuthenticationMiddleware: RequestHandler = (
 
 	void jiraAsymmetricJwtTokenVerifier
 		.verify(token, fromExpressRequest(req))
-		.then(() => next())
+		.then(({ iss }) => {
+			res.locals.atlassianClientKey = iss;
+			next();
+		})
 		.catch((e) =>
 			next(new UnauthorizedResponseStatusError('Unauthorized.', undefined, e)),
 		);
