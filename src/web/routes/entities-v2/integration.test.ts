@@ -58,6 +58,7 @@ import {
 	mockFigmaGetFileMetaEndpoint,
 	mockJiraGetIssueEndpoint,
 } from '../../testing';
+import { forgeDesignActionAuthorization } from '../../testing/forge-design-action';
 
 describe('/entities', () => {
 	describe('/getEntityByUrl', () => {
@@ -71,56 +72,90 @@ describe('/entities', () => {
 			jest.useRealTimers();
 		});
 
-		it('should return design for given Figma File URL', async () => {
-			const connectInstallation = await connectInstallationRepository.upsert(
-				generateConnectInstallationCreateParams(),
-			);
-			const atlassianUserId = uuidv4();
-			const figmaUserCredentials =
-				await figmaOAuth2UserCredentialsRepository.upsert(
-					generateFigmaOAuth2UserCredentialCreateParams({
-						atlassianUserId,
-						connectInstallationId: connectInstallation.id,
-					}),
-				);
-			const figmaDesignId = generateFigmaDesignIdentifier({
-				nodeId: undefined,
-			});
-			const inputFigmaFileUrl = generateFigmaDesignUrl({
-				...figmaDesignId,
-				mode: 'dev',
-			});
-			const figmaFileMetaResponse = generateGetFileMetaResponse();
-			const expectedDesign = transformFileMetaToAtlassianDesign({
-				fileKey: figmaDesignId.fileKey,
-				fileMetaResponse: figmaFileMetaResponse,
-			});
+		it.each([undefined, 'figma-integration'])(
+			'returns the requested file for a matching Forge principal (provider key %s)',
+			async (providerKey) => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				const connectInstallation = await connectInstallationRepository.upsert({
+					...generateConnectInstallationCreateParams(),
+					forgeInstallationId,
+				});
+				const atlassianUserId = uuidv4();
+				const figmaUserCredentials =
+					await figmaOAuth2UserCredentialsRepository.upsert(
+						generateFigmaOAuth2UserCredentialCreateParams({
+							atlassianUserId,
+							connectInstallationId: connectInstallation.id,
+						}),
+					);
+				const figmaDesignId = generateFigmaDesignIdentifier({
+					nodeId: undefined,
+				});
+				const inputFigmaFileUrl = generateFigmaDesignUrl({
+					...figmaDesignId,
+					mode: 'dev',
+				});
+				const figmaFileMetaResponse = generateGetFileMetaResponse();
+				const expectedDesign = transformFileMetaToAtlassianDesign({
+					fileKey: figmaDesignId.fileKey,
+					fileMetaResponse: figmaFileMetaResponse,
+				});
 
-			mockFigmaGetFileMetaEndpoint({
-				baseUrl: getConfig().figma.apiBaseUrl,
-				fileKey: figmaDesignId.fileKey,
-				accessToken: figmaUserCredentials.accessToken,
-				response: figmaFileMetaResponse,
-			});
+				mockFigmaGetFileMetaEndpoint({
+					baseUrl: getConfig().figma.apiBaseUrl,
+					fileKey: figmaDesignId.fileKey,
+					accessToken: figmaUserCredentials.accessToken,
+					response: figmaFileMetaResponse,
+				});
 
-			return request(app)
-				.post(buildAppUrl('entities/getEntityByUrl').pathname)
-				.send(
-					generateGetEntityByUrlRequestBody({
-						url: inputFigmaFileUrl.toString(),
-						userId: atlassianUserId,
-					}),
-				)
-				.set(
-					'Authorization',
-					generateGetEntityByUrlAuthorisationHeader({
-						connectInstallation,
-					}),
-				)
-				.set('Content-Type', 'application/json')
-				.expect(HttpStatusCode.Ok)
-				.expect(expectedDesign);
-		});
+				return request(app)
+					.post(buildAppUrl('entities/getEntityByUrl').pathname)
+					.send(
+						generateGetEntityByUrlRequestBody({
+							url: inputFigmaFileUrl.toString(),
+							userId: atlassianUserId,
+						}),
+					)
+					.set(
+						'Authorization',
+						forgeDesignActionAuthorization(
+							'getEntityByUrl',
+							forgeInstallationId,
+							undefined,
+							{ providerKey, principal: atlassianUserId },
+						),
+					)
+					.set('Content-Type', 'application/json')
+					.expect(HttpStatusCode.Ok)
+					.expect(expectedDesign);
+			},
+		);
+
+		it.each(['another-user', undefined])(
+			'rejects an endpoint lookup without the requesting principal (%s)',
+			async (principal) => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				await connectInstallationRepository.upsert({
+					...generateConnectInstallationCreateParams(),
+					forgeInstallationId,
+				});
+				await request(app)
+					.post(buildAppUrl('entities/getEntityByUrl').pathname)
+					.send(
+						generateGetEntityByUrlRequestBody({ userId: 'requesting-user' }),
+					)
+					.set(
+						'Authorization',
+						forgeDesignActionAuthorization(
+							'getEntityByUrl',
+							forgeInstallationId,
+							undefined,
+							{ principal },
+						),
+					)
+					.expect(HttpStatusCode.Unauthorized);
+			},
+		);
 
 		it('should return design for given Figma File Node URL', async () => {
 			const connectInstallation = await connectInstallationRepository.upsert(
@@ -310,10 +345,48 @@ describe('/entities', () => {
 	});
 
 	describe('/onEntityAssociated', () => {
+		it.each([
+			{ signedCloud: 'another-cloud', principal: undefined },
+			{ signedCloud: 'jira-cloud', principal: 'another-user' },
+		])(
+			'rejects a notification outside its signed site or user context',
+			async ({ signedCloud, principal }) => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				await connectInstallationRepository.upsert({
+					...generateConnectInstallationCreateParams(),
+					forgeInstallationId,
+				});
+				await request(app)
+					.post(buildAppUrl('entities/onEntityAssociated').pathname)
+					.send(
+						generateOnEntityAssociatedRequestBody({
+							cloudId: 'jira-cloud',
+							userId: 'requesting-user',
+						}),
+					)
+					.set(
+						'Authorization',
+						forgeDesignActionAuthorization(
+							'onEntityAssociated',
+							forgeInstallationId,
+							undefined,
+							{
+								providerKey: 'figma-integration',
+								cloudId: signedCloud,
+								principal,
+							},
+						),
+					)
+					.expect(HttpStatusCode.Unauthorized);
+			},
+		);
+
 		it('should create Figma Dev Resource and store associated Design data', async () => {
-			const connectInstallation = await connectInstallationRepository.upsert(
-				generateConnectInstallationCreateParams(),
-			);
+			const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+			const connectInstallation = await connectInstallationRepository.upsert({
+				...generateConnectInstallationCreateParams(),
+				forgeInstallationId,
+			});
 			const atlassianUserId = uuidv4();
 			const figmaUserCredentials =
 				await figmaOAuth2UserCredentialsRepository.upsert(
@@ -323,7 +396,8 @@ describe('/entities', () => {
 					}),
 				);
 			const issue = generateJiraIssue();
-			const issueAri = generateJiraIssueAri({ issueId: issue.id });
+			const cloudId = uuidv4();
+			const issueAri = generateJiraIssueAri({ issueId: issue.id, cloudId });
 			const figmaDesignId = generateFigmaDesignIdentifier({
 				nodeId: undefined,
 			});
@@ -360,9 +434,10 @@ describe('/entities', () => {
 			});
 
 			await request(app)
-				.put(buildAppUrl('entities/onEntityAssociated').pathname)
+				.post(buildAppUrl('entities/onEntityAssociated').pathname)
 				.send(
 					generateOnEntityAssociatedRequestBody({
+						cloudId,
 						issueId: issue.id,
 						issueAri,
 						entityId: figmaDesignId.toAtlassianDesignId(),
@@ -371,9 +446,12 @@ describe('/entities', () => {
 				)
 				.set(
 					'Authorization',
-					generateOnEntityAssociatedAuthorisationHeader({
-						connectInstallation,
-					}),
+					forgeDesignActionAuthorization(
+						'onEntityAssociated',
+						forgeInstallationId,
+						undefined,
+						{ providerKey: 'figma-integration', cloudId },
+					),
 				)
 				.set('Content-Type', 'application/json')
 				.expect(HttpStatusCode.Ok);
@@ -837,9 +915,11 @@ describe('/entities', () => {
 
 	describe('/onEntityDisassociated', () => {
 		it('should delete Figma Dev Resource and associated Design data', async () => {
-			const connectInstallation = await connectInstallationRepository.upsert(
-				generateConnectInstallationCreateParams(),
-			);
+			const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+			const connectInstallation = await connectInstallationRepository.upsert({
+				...generateConnectInstallationCreateParams(),
+				forgeInstallationId,
+			});
 			const atlassianUserId = uuidv4();
 			await figmaOAuth2UserCredentialsRepository.upsert(
 				generateFigmaOAuth2UserCredentialCreateParams({
@@ -848,7 +928,8 @@ describe('/entities', () => {
 				}),
 			);
 			const issue = generateJiraIssue();
-			const issueAri = generateJiraIssueAri({ issueId: issue.id });
+			const cloudId = uuidv4();
+			const issueAri = generateJiraIssueAri({ issueId: issue.id, cloudId });
 			const devResourceId = uuidv4();
 			const figmaDesignId = generateFigmaDesignIdentifier({
 				nodeId: undefined,
@@ -884,9 +965,10 @@ describe('/entities', () => {
 			});
 
 			await request(app)
-				.put(buildAppUrl('entities/onEntityDisassociated').pathname)
+				.post(buildAppUrl('entities/onEntityDisassociated').pathname)
 				.send(
 					generateOnEntityDisassociatedRequestBody({
+						cloudId,
 						issueId: issue.id,
 						issueAri,
 						entityId: figmaDesignId.toAtlassianDesignId(),
@@ -895,9 +977,12 @@ describe('/entities', () => {
 				)
 				.set(
 					'Authorization',
-					generateOnEntityDisassociatedAuthorisationHeader({
-						connectInstallation,
-					}),
+					forgeDesignActionAuthorization(
+						'onEntityDisassociated',
+						forgeInstallationId,
+						undefined,
+						{ providerKey: 'figma-integration', cloudId },
+					),
 				)
 				.set('Content-Type', 'application/json')
 				.expect(HttpStatusCode.Ok);

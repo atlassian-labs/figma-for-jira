@@ -24,11 +24,9 @@ import {
 } from '../../../usecases';
 import { BadRequestResponseStatusError } from '../../errors';
 import { requestSchemaValidationMiddleware } from '../../middleware';
-import { jiraServerToServerSymmetricJwtAuthenticationMiddleware } from '../../middleware/jira';
+import { authenticateDesignAction } from '../../middleware/jira/design-action-authentication';
 
 export const entitiesRouterV2 = Router();
-
-entitiesRouterV2.use(jiraServerToServerSymmetricJwtAuthenticationMiddleware);
 
 /**
  * Returns Figma design details for the given URL.
@@ -36,6 +34,7 @@ entitiesRouterV2.use(jiraServerToServerSymmetricJwtAuthenticationMiddleware);
  */
 entitiesRouterV2.post(
 	'/getEntityByUrl',
+	authenticateDesignAction('getEntityByUrl'),
 	requestSchemaValidationMiddleware(GET_ENTITY_BY_URL_REQUEST_SCHEMA),
 	(
 		req: GetEntityByUrlRequest,
@@ -65,8 +64,8 @@ entitiesRouterV2.post(
 /**
  * Handles an event indicating that an entity (Design) has been associated with a Jira Issue.
  */
-entitiesRouterV2.put(
-	'/onEntityAssociated',
+const onEntityAssociated = [
+	authenticateDesignAction('onEntityAssociated'),
 	requestSchemaValidationMiddleware(ON_ENTITY_ASSOCIATED_REQUEST_SCHEMA),
 	(
 		req: OnEntityAssociatedRequest,
@@ -86,13 +85,15 @@ entitiesRouterV2.put(
 			.then(() => res.status(HttpStatusCode.Ok).send())
 			.catch(next);
 	},
-);
+] as const;
+entitiesRouterV2.put('/onEntityAssociated', ...onEntityAssociated);
+entitiesRouterV2.post('/onEntityAssociated', ...onEntityAssociated);
 
 /**
  * Handles an event indicating that an entity (Design) has been disassociated from a Jira Issue.
  */
-entitiesRouterV2.put(
-	'/onEntityDisassociated',
+const onEntityDisassociated = [
+	authenticateDesignAction('onEntityDisassociated'),
 	requestSchemaValidationMiddleware(ON_ENTITY_DISASSOCIATED_REQUEST_SCHEMA),
 	(
 		req: OnEntityDisassociatedRequest,
@@ -112,4 +113,6 @@ entitiesRouterV2.put(
 			.then(() => res.status(HttpStatusCode.Ok).send())
 			.catch(next);
 	},
-);
+] as const;
+entitiesRouterV2.put('/onEntityDisassociated', ...onEntityDisassociated);
+entitiesRouterV2.post('/onEntityDisassociated', ...onEntityDisassociated);

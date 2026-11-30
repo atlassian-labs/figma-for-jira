@@ -2,48 +2,64 @@ import type { NextFunction } from 'express';
 import { Router } from 'express';
 
 import { CHECK_AUTH_REQUEST_SCHEMA } from './schemas';
-import type { CheckAuthRequest, CheckAuthResponse } from './types';
+import type {
+	CheckAuthRequest,
+	CheckAuthResponse,
+	ForgeCheckAuthRequest,
+} from './types';
 
 import { buildAppUrl } from '../../../config';
 import { figmaAuthService } from '../../../infrastructure/figma';
 import { checkUserFigmaAuthUseCase } from '../../../usecases';
 import { requestSchemaValidationMiddleware } from '../../middleware';
-import { jiraServerToServerSymmetricJwtAuthenticationMiddleware } from '../../middleware/jira';
+import { authenticateDesignAction } from '../../middleware/jira/design-action-authentication';
 
 export const authRouter = Router();
-
-authRouter.use(jiraServerToServerSymmetricJwtAuthenticationMiddleware);
 
 /**
  * Checks whether the given Atlassian user is authorized to call Figma API.
  */
-authRouter.get(
-	['/checkAuth'],
-	requestSchemaValidationMiddleware(CHECK_AUTH_REQUEST_SCHEMA),
-	function (req: CheckAuthRequest, res: CheckAuthResponse, next: NextFunction) {
-		const { connectInstallation } = res.locals;
-		const atlassianUserId = req.query.userId;
+function checkAuth(
+	atlassianUserId: string,
+	res: CheckAuthResponse,
+	next: NextFunction,
+) {
+	const { connectInstallation } = res.locals;
 
-		checkUserFigmaAuthUseCase
-			.execute(atlassianUserId, connectInstallation)
-			.then((authorized) => {
-				if (authorized) {
-					return res.send({ type: '3LO', authorized });
-				}
+	checkUserFigmaAuthUseCase
+		.execute(atlassianUserId, connectInstallation)
+		.then((authorized) => {
+			if (authorized) {
+				return res.send({ type: '3LO', authorized });
+			}
 
-				const authorizationEndpoint =
-					figmaAuthService.createOAuth2AuthorizationRequest({
-						atlassianUserId,
-						connectInstallation,
-						redirectUrl: buildAppUrl(`figma/oauth/callback`),
-					});
-
-				return res.send({
-					type: '3LO',
-					authorized,
-					grant: { authorizationEndpoint },
+			const authorizationEndpoint =
+				figmaAuthService.createOAuth2AuthorizationRequest({
+					atlassianUserId,
+					connectInstallation,
+					redirectUrl: buildAppUrl(`figma/oauth/callback`),
 				});
-			})
-			.catch((error) => next(error));
-	},
+
+			return res.send({
+				type: '3LO',
+				authorized,
+				grant: { authorizationEndpoint },
+			});
+		})
+		.catch((error) => next(error));
+}
+
+authRouter.get(
+	'/checkAuth',
+	authenticateDesignAction('checkAuth'),
+	requestSchemaValidationMiddleware(CHECK_AUTH_REQUEST_SCHEMA),
+	(req: CheckAuthRequest, res: CheckAuthResponse, next: NextFunction) =>
+		checkAuth(req.query.userId, res, next),
+);
+
+authRouter.post(
+	'/checkAuth',
+	authenticateDesignAction('checkAuth'),
+	(req: ForgeCheckAuthRequest, res: CheckAuthResponse, next: NextFunction) =>
+		checkAuth(req.body.userId, res, next),
 );
