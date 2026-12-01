@@ -72,6 +72,10 @@ import {
 	mockJiraSubmitDesignsEndpoint,
 } from '../../testing';
 import { generateFigmaOAuth2State } from '../../testing/figma-jwt-token-mocks';
+import {
+	exampleSystemToken,
+	forgeTokenInvocation,
+} from '../../testing/forge-design-action';
 
 const FIGMA_OAUTH_API_BASE_URL = getConfig().figma.apiBaseUrl;
 
@@ -663,11 +667,20 @@ describe('/figma', () => {
 				jest.useRealTimers();
 			});
 
-			it('should fetch and submit the associated designs to Jira', async () => {
+			it('retries a migrated file update until a system token is available and submits the designs to the gateway', async () => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				const { id, ...existing } = connectInstallation;
+				await connectInstallationRepository.upsert({
+					...existing,
+					key: getConfig().app.key,
+					forgeInstallationId,
+				});
+				const cloudId = uuidv4();
+				const systemToken = exampleSystemToken(7200);
 				const associatedFigmaDesigns =
 					await associatedFigmaDesignRepository.findManyByFileKeyAndConnectInstallationId(
 						fileKey,
-						connectInstallation.id,
+						id,
 					);
 				const nodeIds = associatedFigmaDesigns
 					.map(({ designId }) => designId.nodeId)
@@ -685,39 +698,52 @@ describe('/figma', () => {
 						),
 				);
 
-				mockFigmaGetFileEndpoint({
-					baseUrl: getConfig().figma.apiBaseUrl,
-					accessToken: adminFigmaOAuth2UserCredentials.accessToken,
-					fileKey: fileKey,
-					query: {
-						ids: nodeIds.join(','),
-						depth: '0',
-						node_last_modified: 'true',
-					},
-					response: fileResponse,
-				});
-				mockFigmaGetFileMetaEndpoint({
-					baseUrl: getConfig().figma.apiBaseUrl,
-					accessToken: adminFigmaOAuth2UserCredentials.accessToken,
-					fileKey: fileKey,
-					response: fileMetaResponse,
-				});
-				mockJiraSubmitDesignsEndpoint({
-					baseUrl: connectInstallation.baseUrl,
-					request: generateSubmitDesignsRequest(associatedAtlassianDesigns),
-					response: generateSuccessfulSubmitDesignsResponse(
-						associatedAtlassianDesigns.map(
-							(atlassianDesign) => atlassianDesign.id,
-						),
-					),
-				});
-
+				for (let attempt = 0; attempt < 2; attempt++) {
+					mockFigmaGetFileEndpoint({
+						baseUrl: getConfig().figma.apiBaseUrl,
+						accessToken: adminFigmaOAuth2UserCredentials.accessToken,
+						fileKey: fileKey,
+						query: {
+							ids: nodeIds.join(','),
+							depth: '0',
+							node_last_modified: 'true',
+						},
+						response: fileResponse,
+					});
+					mockFigmaGetFileMetaEndpoint({
+						baseUrl: getConfig().figma.apiBaseUrl,
+						accessToken: adminFigmaOAuth2UserCredentials.accessToken,
+						fileKey: fileKey,
+						response: fileMetaResponse,
+					});
+				}
+				const sendUpdate = () =>
+					request(app)
+						.post(buildAppUrl('figma/webhook/file').pathname)
+						.send(webhookEventRequestBody);
+				await sendUpdate().expect(HttpStatusCode.ServiceUnavailable);
 				await request(app)
-					.post(buildAppUrl('figma/webhook/file').pathname)
-					.send(webhookEventRequestBody)
-					.expect(HttpStatusCode.Ok);
-
-				await waitForEvent('job.handle-figma-file-update-event.succeeded');
+					.post(buildAppUrl('auth/forgeSystemToken').pathname)
+					.set(
+						'Authorization',
+						forgeTokenInvocation(forgeInstallationId, cloudId),
+					)
+					.set('x-forge-oauth-system', systemToken)
+					.expect(HttpStatusCode.NoContent);
+				const gateway = nock('https://api.atlassian.com')
+					.post(
+						`/ex/jira/${cloudId}/rest/designs/1.0/bulk`,
+						generateSubmitDesignsRequest(associatedAtlassianDesigns),
+					)
+					.matchHeader('Authorization', `Bearer ${systemToken}`)
+					.reply(
+						202,
+						generateSuccessfulSubmitDesignsResponse(
+							associatedAtlassianDesigns.map((d) => d.id),
+						),
+					);
+				await sendUpdate().expect(HttpStatusCode.Ok);
+				gateway.done();
 			});
 
 			it('should ignore if no associated designs are found for the file key', async () => {

@@ -1,4 +1,3 @@
-import { JwtVerifier } from 'aws-jwt-verify';
 import {
 	isJsonObject,
 	type Json,
@@ -6,17 +5,13 @@ import {
 } from 'aws-jwt-verify/safe-json-parse';
 import type { RequestHandler } from 'express';
 
+import { forgeInvocationVerifier } from './forge-invocation-verifier';
 import { jiraServerToServerSymmetricJwtAuthenticationMiddleware } from './jira-server-to-server-symmetric-jwt-authentication-middleware';
 
 import { connectAppDescriptor } from '../../../atlassian-connect';
 import { getConfig } from '../../../config';
 import { connectInstallationRepository } from '../../../infrastructure/repositories';
 import { UnauthorizedResponseStatusError } from '../../errors';
-
-const verifier = JwtVerifier.create({
-	issuer: 'forge/invocation-token',
-	jwksUri: 'https://forge.cdn.prod.atlassian-dev.net/.well-known/jwks.json',
-});
 
 type DesignAction =
 	keyof typeof connectAppDescriptor.modules.jiraDesignInfoProvider.actions;
@@ -101,12 +96,10 @@ export const authenticateDesignAction =
 
 		let installationId: string;
 		try {
-			const { app, exp, principal, context } = await verifier.verify(
-				authorization.slice(7),
-				{
+			const { app, exp, principal, context } =
+				await forgeInvocationVerifier.verify(authorization.slice(7), {
 					audience,
-				},
-			);
+				});
 			if (
 				!exp ||
 				!isJsonObject(app) ||
