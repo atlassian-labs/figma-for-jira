@@ -107,6 +107,18 @@ export const CHECK_PERMISSIONS_RESPONSE_SCHEMA: JSONSchemaTypeWithId<CheckPermis
 				type: 'array',
 				items: { type: 'string' },
 			},
+			projectPermissions: {
+				type: 'array',
+				nullable: true,
+				items: {
+					type: 'object',
+					properties: {
+						permission: { type: 'string' },
+						issues: { type: 'array', items: { type: 'integer' } },
+					},
+					required: ['permission', 'issues'],
+				},
+			},
 		},
 		required: ['globalPermissions'],
 	};

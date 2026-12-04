@@ -14,7 +14,7 @@ export class JiraService {
 	 */
 	submitDesigns = jiraDesignService.submitDesigns.bind(jiraDesignService);
 
-	getIssue = jiraIssueService.getIssue.bind(jiraIssueService);
+	getIssueForUser = jiraIssueService.getIssueForUser.bind(jiraIssueService);
 
 	setAppConfigurationState =
 		jiraAppConfigurationService.setAppConfigurationState.bind(

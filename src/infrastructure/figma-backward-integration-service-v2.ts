@@ -34,14 +34,15 @@ export class FigmaBackwardIntegrationServiceV2 {
 			);
 		}
 
-		const issue = await jiraService.getIssue(
+		const issue = await jiraService.getIssueForUser(
 			params.issueId,
+			params.atlassianUserId,
 			params.connectInstallation,
 		);
 
 		if (!issue) {
 			return getLogger().warn(
-				'Skipping creating a Dev Resource since the Issue has been deleted or the app does not have permission to read it.',
+				'Skipping creating a Dev Resource because the issue is unavailable to the user or the app.',
 			);
 		}
 
@@ -90,14 +91,15 @@ export class FigmaBackwardIntegrationServiceV2 {
 			);
 		}
 
-		const issue = await jiraService.getIssue(
+		const issue = await jiraService.getIssueForUser(
 			params.issueId,
+			params.atlassianUserId,
 			params.connectInstallation,
 		);
 
 		if (!issue) {
 			return getLogger().warn(
-				'Skipping deleting a Dev Resource as the Issue has been deleted or the app does not have permission to read it.',
+				'Skipping deleting a Dev Resource because the issue is unavailable to the user or the app.',
 			);
 		}
 
