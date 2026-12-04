@@ -22,5 +22,5 @@ it('moves the Forge mapping to the new Connect clientKey after a site import', a
 	).toEqual(imported);
 	expect(
 		await connectInstallationRepository.getByClientKey(original.clientKey),
-	).toEqual(original);
+	).toEqual({ ...original, forgeInstallationId: undefined });
 });

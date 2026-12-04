@@ -19,6 +19,7 @@ import { Duration } from '../../../common/duration';
 import { assertSchema } from '../../../common/schema-validation';
 import type { ConnectInstallation } from '../../../domain/entities';
 import { withAxiosErrorTranslation } from '../../axios-utils';
+import { forgeSystemTokenRepository } from '../../repositories/forge-system-token-repository';
 
 const TOKEN_EXPIRES_IN = Duration.ofMinutes(3);
 
@@ -43,6 +44,31 @@ class JiraClient {
 		payload: SubmitDesignsRequest,
 		connectInstallation: ConnectInstallation,
 	): Promise<SubmitDesignsResponse> => {
+		if (connectInstallation.forgeInstallationId) {
+			const { cloudId, token } = await forgeSystemTokenRepository.get(
+				connectInstallation.id,
+				connectInstallation.forgeInstallationId,
+			);
+			const response = await axios
+				.post<unknown>(
+					`https://api.atlassian.com/ex/jira/${cloudId}/rest/designs/1.0/bulk`,
+					payload,
+					{ headers: { Authorization: `Bearer ${token}` }, maxRedirects: 0 },
+				)
+				.catch((error: unknown) => {
+					// Axios errors include the bearer in the request config.
+					const status = axios.isAxiosError(error)
+						? error.response?.status
+						: undefined;
+					throw new Error(
+						status
+							? `Jira design gateway returned HTTP ${status}.`
+							: 'Jira design gateway request failed.',
+					);
+				});
+			assertSchema(response.data, SUBMIT_DESIGNS_RESPONSE_SCHEMA);
+			return response.data;
+		}
 		const context = {
 			baseUrl: connectInstallation.baseUrl,
 			clientKey: connectInstallation.clientKey,
