@@ -31,4 +31,9 @@ export type ConnectInstallation = {
 	displayUrl: string;
 };
 
-export type ConnectInstallationCreateParams = Omit<ConnectInstallation, 'id'>;
+export type ConnectInstallationCreateParams = Omit<
+	ConnectInstallation,
+	'id'
+> & {
+	forgeInstallationId?: string;
+};

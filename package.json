@@ -37,6 +37,7 @@
 		"@prisma/client": "^5.1.1",
 		"ajv": "^8.12.0",
 		"atlassian-jwt": "^2.0.2",
+		"aws-jwt-verify": "^5.2.1",
 		"axios": "^1.6.0",
 		"core-js": "^3.36.0",
 		"dd-trace": "^4.17.0",

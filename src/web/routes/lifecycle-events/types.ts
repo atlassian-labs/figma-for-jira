@@ -1,9 +1,15 @@
 import type { Request, Response } from 'express';
 
+export type ConnectLifecycleEventRequestLocals = {
+	/** Authenticated JWT `iss` claim. */
+	readonly atlassianClientKey: string;
+};
+
 export type InstalledConnectLifecycleEventRequestBody = {
 	readonly key: string;
 	readonly clientKey: string;
 	readonly sharedSecret: string;
+	readonly installationId?: string | null;
 	readonly baseUrl: string;
 	readonly displayUrl?: string;
 };
@@ -13,7 +19,7 @@ export type InstalledConnectLifecycleEventRequest = Request<
 	never,
 	InstalledConnectLifecycleEventRequestBody,
 	Record<string, never>,
-	Record<string, never>
+	ConnectLifecycleEventRequestLocals
 >;
 
 export type UninstalledConnectLifecycleEventRequestBody = {
@@ -28,10 +34,10 @@ export type UninstalledConnectLifecycleEventRequest = Request<
 	never,
 	UninstalledConnectLifecycleEventRequestBody,
 	Record<string, never>,
-	Record<string, never>
+	ConnectLifecycleEventRequestLocals
 >;
 
 export type ConnectLifecycleEventResponse = Response<
 	never,
-	Record<string, never>
+	ConnectLifecycleEventRequestLocals
 >;

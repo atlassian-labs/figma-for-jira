@@ -24,6 +24,7 @@ import {
 	generateJiraServerSymmetricJwtToken,
 	mockFigmaMeEndpoint,
 } from '../../testing';
+import { forgeDesignActionAuthorization } from '../../testing/forge-design-action';
 
 const FIGMA_OAUTH_API_BASE_URL = getConfig().figma.apiBaseUrl;
 
@@ -39,37 +40,104 @@ describe('/auth', () => {
 			client_secret: getConfig().figma.oauth2.clientSecret,
 		});
 
-		it('should return a response indicating that user is authorized if user is authorized', async () => {
-			const connectInstallation = await connectInstallationRepository.upsert(
-				generateConnectInstallationCreateParams(),
-			);
-			const atlassianUserId = uuidv4();
-			await figmaOAuth2UserCredentialsRepository.upsert(
-				generateFigmaOAuth2UserCredentialCreateParams({
-					atlassianUserId,
-					connectInstallationId: connectInstallation.id,
-				}),
-			);
-			const jwt = generateJiraServerSymmetricJwtToken({
-				request: {
-					method: 'GET',
-					pathname: buildAppUrl('auth/checkAuth').pathname,
-					query: { userId: atlassianUserId },
-				},
-				connectInstallation,
-			});
+		it.each(['get', 'post'] as const)(
+			'uses the Figma authorization for the signed user on %s',
+			async (method) => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				const connectInstallation = await connectInstallationRepository.upsert({
+					...generateConnectInstallationCreateParams(),
+					forgeInstallationId,
+				});
+				const atlassianUserId = uuidv4();
+				await figmaOAuth2UserCredentialsRepository.upsert(
+					generateFigmaOAuth2UserCredentialCreateParams({
+						atlassianUserId,
+						connectInstallationId: connectInstallation.id,
+					}),
+				);
+				mockFigmaMeEndpoint({ baseUrl: getConfig().figma.apiBaseUrl });
 
-			mockFigmaMeEndpoint({ baseUrl: getConfig().figma.apiBaseUrl });
+				const path = buildAppUrl('auth/checkAuth').pathname;
+				const user = { userId: atlassianUserId };
+				const checkAuth =
+					method === 'get'
+						? request(app).get(path).query(user)
+						: request(app).post(path).send(user);
+				return checkAuth
+					.set(
+						'Authorization',
+						forgeDesignActionAuthorization(
+							'checkAuth',
+							forgeInstallationId,
+							undefined,
+							{
+								providerKey:
+									method === 'post' ? 'figma-integration' : undefined,
+								principal: atlassianUserId,
+							},
+						),
+					)
+					.expect(HttpStatusCode.Ok)
+					.expect({ type: '3LO', authorized: true });
+			},
+		);
 
-			return request(app)
-				.get(buildAppUrl('auth/checkAuth').pathname)
-				.query({
-					userId: atlassianUserId,
-				})
-				.set('Authorization', `JWT ${jwt}`)
-				.expect(HttpStatusCode.Ok)
-				.expect({ type: '3LO', authorized: true });
-		});
+		it.each<[string, string | undefined]>([
+			['figma-integration', 'a-different-user'],
+			['figma-integration', undefined],
+			['a-different-provider', 'requesting-user'],
+		])(
+			'rejects a provider POST with an unexpected key or principal (%s, %s)',
+			async (key, principal) => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				await connectInstallationRepository.upsert({
+					...generateConnectInstallationCreateParams(),
+					forgeInstallationId,
+				});
+				await request(app)
+					.post(buildAppUrl('auth/checkAuth').pathname)
+					.send({ userId: 'requesting-user' })
+					.set(
+						'Authorization',
+						forgeDesignActionAuthorization(
+							'checkAuth',
+							forgeInstallationId,
+							undefined,
+							{ providerKey: key, principal },
+						),
+					)
+					.expect(HttpStatusCode.Unauthorized);
+			},
+		);
+
+		it.each<[string, string, string | undefined]>([
+			['getEntityByUrl', getConfig().app.forgeAppId, 'requesting-user'],
+			['checkAuth', 'ari:cloud:ecosystem::app/another-app', 'requesting-user'],
+			['checkAuth', getConfig().app.forgeAppId, 'another-user'],
+			['checkAuth', getConfig().app.forgeAppId, undefined],
+		])(
+			'rejects an endpoint GET with an invalid endpoint, audience or principal (%s, %s, %s)',
+			async (endpoint, audience, principal) => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				await connectInstallationRepository.upsert({
+					...generateConnectInstallationCreateParams(),
+					forgeInstallationId,
+				});
+				await request(app)
+					.get(buildAppUrl('auth/checkAuth').pathname)
+					.query({ userId: 'requesting-user' })
+					.set(
+						'Authorization',
+						forgeDesignActionAuthorization(
+							endpoint,
+							forgeInstallationId,
+							audience,
+							{ principal },
+						),
+					)
+					.expect(HttpStatusCode.Unauthorized);
+			},
+		);
 
 		it('should return a response indicating that user is authorized if credentials were refreshed', async () => {
 			const connectInstallation = await connectInstallationRepository.upsert(

@@ -17,6 +17,7 @@ export const INSTALLED_CONNECT_LIFECYCLE_EVENT_REQUEST_SCHEMA: JSONSchemaTypeWit
 				key: { type: 'string' },
 				clientKey: { type: 'string' },
 				sharedSecret: { type: 'string' },
+				installationId: { type: 'string', minLength: 1, nullable: true },
 				baseUrl: { type: 'string' },
 				displayUrl: { type: 'string', nullable: true },
 			},

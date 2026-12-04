@@ -24,6 +24,14 @@ export type CheckAuthRequest = Request<
 	CheckAuthRequestLocals
 >;
 
+export type ForgeCheckAuthRequest = Request<
+	Record<string, never>,
+	CheckAuthResponseBody,
+	{ readonly userId: string },
+	Record<string, never>,
+	CheckAuthRequestLocals
+>;
+
 export type CheckAuthResponse = Response<
 	CheckAuthResponseBody,
 	CheckAuthRequestLocals

@@ -1,0 +1,94 @@
+app:
+  id: ${FORGE_APP_ID}
+  connect:
+    key: ${APP_KEY}
+    remote: connect
+  runtime:
+    name: nodejs24.x
+
+environment:
+  variables:
+    - FORGE_APP_ID
+    - APP_KEY
+    - CONNECT_BASE_URL
+    - CONNECT_ROUTES_URL
+    - key: CONNECT_ROUTES_PATH
+      default: /
+    - FIGMA_WEB_BASE_URL
+    - FIGMA_DOMAIN
+
+remotes:
+  - key: connect
+    baseUrl: ${CONNECT_BASE_URL}
+
+modules:
+  connectToForgeMigration:
+    - key: figma-for-jira-forge-migration
+      migrationGuideUrl: https://forum.figma.com/report-a-problem-6/end-of-support-for-the-figma-for-jira-app-60334
+      willMigrateToForgeBeforeEOS: 'YES'
+
+  devops:designInfoProvider:
+    - key: figma-integration
+      name:
+        value: Figma
+      homeUrl: ${FIGMA_WEB_BASE_URL}
+      handledDomainName: ${FIGMA_DOMAIN}
+      logoUrl: ${CONNECT_ROUTES_URL}static/figma-logo.svg
+      documentationUrl: https://help.figma.com/hc/en-us/articles/360039827834-Jira-and-Figma
+      checkAuth:
+        endpoint: checkAuth
+      getEntityByUrl:
+        endpoint: getEntityByUrl
+      onEntityAssociated:
+        endpoint: onEntityAssociated
+      onEntityDisassociated:
+        endpoint: onEntityDisassociated
+  endpoint:
+    - key: checkAuth
+      remote: connect
+      route:
+        path: ${CONNECT_ROUTES_PATH}auth/checkAuth
+    - key: getEntityByUrl
+      remote: connect
+      route:
+        path: ${CONNECT_ROUTES_PATH}entities/getEntityByUrl
+    - key: onEntityAssociated
+      remote: connect
+      route:
+        path: ${CONNECT_ROUTES_PATH}entities/onEntityAssociated
+    - key: onEntityDisassociated
+      remote: connect
+      route:
+        path: ${CONNECT_ROUTES_PATH}entities/onEntityDisassociated
+
+connectModules:
+  jira:lifecycle:
+    - key: lifecycle-events
+      installed: /lifecycleEvents/installed
+      uninstalled: /lifecycleEvents/uninstalled
+  jira:configurePage:
+    - key: figma-configure
+      name:
+        value: Configure
+      url: static/admin
+      conditions:
+        - condition: user_is_admin
+  jira:webSections:
+    - key: figma-addon-admin-section
+      name:
+        value: Figma for JIRA Cloud
+      location: admin_plugins_menu
+  jira:adminPages:
+    - key: figma-addon-admin-section-configure
+      name:
+        value: Configure
+      location: admin_plugins_menu/figma-addon-admin-section
+      url: static/admin
+      conditions:
+        - condition: user_is_admin
+
+permissions:
+  scopes:
+    - read:connect-jira
+    - write:connect-jira
+    - delete:connect-jira

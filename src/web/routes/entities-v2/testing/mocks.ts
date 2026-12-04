@@ -62,12 +62,14 @@ export const generateOnEntityAssociatedAuthorisationHeader = ({
 export const generateOnEntityAssociatedRequestBody = ({
 	entityId = generateFigmaDesignIdentifier().toAtlassianDesignId(),
 	issueId = generateJiraIssueId(),
-	issueAri = generateJiraIssueAri({ issueId }),
+	cloudId = uuidv4(),
+	issueAri = generateJiraIssueAri({ issueId, cloudId }),
 	userId,
 }: {
 	readonly entityId?: string;
 	readonly issueId?: string;
 	readonly issueAri?: string;
+	readonly cloudId?: string;
 	readonly userId?: string;
 } = {}): OnEntityAssociatedRequestBody => ({
 	entity: {
@@ -77,7 +79,7 @@ export const generateOnEntityAssociatedRequestBody = ({
 	associatedWith: {
 		ati: 'ati:cloud:jira:issue',
 		ari: issueAri,
-		cloudId: uuidv4(),
+		cloudId,
 		id: issueId,
 	},
 	user: userId ? { id: userId } : undefined,
@@ -100,12 +102,14 @@ export const generateOnEntityDisassociatedAuthorisationHeader = ({
 export const generateOnEntityDisassociatedRequestBody = ({
 	entityId = generateFigmaDesignIdentifier().toAtlassianDesignId(),
 	issueId = generateJiraIssueId(),
-	issueAri = generateJiraIssueAri({ issueId }),
+	cloudId = uuidv4(),
+	issueAri = generateJiraIssueAri({ issueId, cloudId }),
 	userId,
 }: {
 	readonly entityId?: string;
 	readonly issueId?: string;
 	readonly issueAri?: string;
+	readonly cloudId?: string;
 	readonly userId?: string;
 } = {}): OnEntityDisassociatedRequestBody => ({
 	entity: {
@@ -115,7 +119,7 @@ export const generateOnEntityDisassociatedRequestBody = ({
 	disassociatedFrom: {
 		ati: 'ati:cloud:jira:issue',
 		ari: issueAri,
-		cloudId: uuidv4(),
+		cloudId,
 		id: issueId,
 	},
 	user: userId ? { id: userId } : undefined,
