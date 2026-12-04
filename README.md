@@ -96,6 +96,9 @@ before upgrading. For a development installation, also set `FORGE_ENVIRONMENT=DE
 (`STAGING` for staging, `PRODUCTION` by default). Generate a secret with `openssl rand -hex 32`, store it
 as `FORGE_TOKEN_ENCRYPTION_KEY` in your secret manager, and give every replica serving this environment
 the same key. The remote uses it to encrypt short-lived credentials stored in PostgreSQL.
+If you already run the version that stores Forge tokens under `connect_installation_id`, stop those replicas
+before running the migrations. The migration renames the column to `jira_installation_id` and preserves its
+values. Start the updated remote against the migrated database.
 
 The signed Connect installed callback binds the Forge installation ID to the existing installation row.
 The four design actions use that row after validating the Forge invocation token.
@@ -130,8 +133,10 @@ root. `CONNECT_ROUTES_PATH` supplies the same deployment path, including its tra
 4. Rename the linked design in Figma. Reload the issue and confirm it shows the new name. On Forge,
    the remote receives an app system token at installation or major upgrade and refreshes it hourly.
    Each replica can submit updates to the Jira API gateway while the Jira UI is closed. If a notification
-   arrives before the token, the remote returns a retryable error to Figma. Connect installations
-   continue using their existing site URL and JWT.
+   arrives before the token, the remote returns HTTP 503 so Figma can retry. With a current token, the
+   remote saves the update in PostgreSQL before returning HTTP 200. A worker submits the design and
+   retries failed submissions after 5, 30 and 180 minutes. Connect installations continue using their
+   existing site URL and JWT.
 
 Upgrading an existing Forge installation to these scopes requires site administrator consent
 (`forge install --upgrade`). When rotating the encryption key, update all replicas together.

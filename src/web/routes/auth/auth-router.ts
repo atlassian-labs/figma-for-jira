@@ -1,4 +1,4 @@
-import type { NextFunction } from 'express';
+import type { NextFunction, Response } from 'express';
 import { Router } from 'express';
 
 import { receiveForgeSystemToken } from './receive-forge-system-token';
@@ -14,12 +14,20 @@ import { figmaAuthService } from '../../../infrastructure/figma';
 import { checkUserFigmaAuthUseCase } from '../../../usecases';
 import { requestSchemaValidationMiddleware } from '../../middleware';
 import { authenticateDesignAction } from '../../middleware/jira/design-action-authentication';
+import { verifyForgeRemoteRequest } from '../../middleware/jira/verify-forge-remote-request';
+import type { ForgeRemoteLocals } from '../../middleware/jira/verify-forge-remote-request';
 
 export const authRouter = Router();
 
-authRouter.post('/forgeSystemToken', (req, res, next) => {
-	void receiveForgeSystemToken(req, res).catch(next);
-});
+authRouter.post(
+	'/forgeSystemToken',
+	(req, res: Response<unknown, ForgeRemoteLocals>, next) => {
+		void verifyForgeRemoteRequest(req, res, next).catch(next);
+	},
+	(req, res, next) => {
+		void receiveForgeSystemToken(req, res).catch(next);
+	},
+);
 
 /**
  * Checks whether the given Atlassian user is authorized to call Figma API.

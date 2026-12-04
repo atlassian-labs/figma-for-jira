@@ -47,9 +47,9 @@ export const forgeSystemTokenRepository = {
 				FOR SHARE
 			), refreshed AS (
 				INSERT INTO jira_forge_system_token
-					(connect_installation_id, forge_installation_id, cloud_id, encrypted_token, expires_at)
+					(jira_installation_id, forge_installation_id, cloud_id, encrypted_token, expires_at)
 				SELECT id, ${installationId}, ${cloudId}::uuid, ${encrypted}, ${expiresAt} FROM installation
-				ON CONFLICT (connect_installation_id) DO UPDATE SET
+				ON CONFLICT (jira_installation_id) DO UPDATE SET
 					forge_installation_id = EXCLUDED.forge_installation_id,
 					cloud_id = EXCLUDED.cloud_id,
 					encrypted_token = EXCLUDED.encrypted_token,
@@ -62,12 +62,12 @@ export const forgeSystemTokenRepository = {
 		return result[0].known;
 	},
 
-	async get(connectInstallationId: string, forgeInstallationId: string) {
+	async get(jiraInstallationId: string, forgeInstallationId: string) {
 		const row = await prismaClient.get().forgeSystemToken.findFirst({
 			where: {
-				connectInstallationId: BigInt(connectInstallationId),
+				jiraInstallationId: BigInt(jiraInstallationId),
 				forgeInstallationId,
-				connectInstallation: { forgeInstallationId, key: getConfig().app.key },
+				jiraInstallation: { forgeInstallationId, key: getConfig().app.key },
 				expiresAt: { gt: new Date() },
 			},
 		});

@@ -41,7 +41,7 @@ describe('Forge system token delivery', () => {
 		await deliver(exampleSystemToken(3600)).expect(204);
 		await prismaClient.disconnect();
 		const row = await prismaClient.get().forgeSystemToken.findUniqueOrThrow({
-			where: { connectInstallationId: BigInt(original.id) },
+			where: { jiraInstallationId: BigInt(original.id) },
 		});
 		expect(row.encryptedToken.includes(Buffer.from(token))).toBe(false);
 		expect(
@@ -62,7 +62,7 @@ describe('Forge system token delivery', () => {
 			module: { type: 'core:endpoint', key: 'jira-design-token' },
 		}).expect(204);
 		await prismaClient.get().forgeSystemToken.update({
-			where: { connectInstallationId: BigInt(imported.id) },
+			where: { jiraInstallationId: BigInt(imported.id) },
 			data: { expiresAt: new Date(0) },
 		});
 		await expect(
@@ -70,9 +70,14 @@ describe('Forge system token delivery', () => {
 		).rejects.toThrow('No current Forge system token');
 	});
 
-	it('requests redelivery until the signed Connect lifecycle binds the installation', async () => {
+	it('requests redelivery until the installation is mapped to the configured app', async () => {
 		const token = exampleSystemToken(7200);
+		await connectInstallationRepository.upsert({
+			...generateConnectInstallationCreateParams({ key: 'another-app' }),
+			forgeInstallationId,
+		});
 		await deliver(token).expect(503);
+		expect(await prismaClient.get().forgeSystemToken.count()).toBe(0);
 		await connectInstallationRepository.upsert({
 			...generateConnectInstallationCreateParams({ key }),
 			forgeInstallationId,

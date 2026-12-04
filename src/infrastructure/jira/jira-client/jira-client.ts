@@ -44,31 +44,30 @@ class JiraClient {
 		payload: SubmitDesignsRequest,
 		connectInstallation: ConnectInstallation,
 	): Promise<SubmitDesignsResponse> => {
-		if (connectInstallation.forgeInstallationId) {
+		const forgeInstallationId = connectInstallation.forgeInstallationId;
+		if (!forgeInstallationId) {
+			return this.submitDesignsLegacy(payload, connectInstallation);
+		}
+		const context = { jiraInstallationId: connectInstallation.id };
+		return withAxiosErrorTranslation(async () => {
 			const { cloudId, token } = await forgeSystemTokenRepository.get(
 				connectInstallation.id,
-				connectInstallation.forgeInstallationId,
+				forgeInstallationId,
 			);
-			const response = await axios
-				.post<unknown>(
-					`https://api.atlassian.com/ex/jira/${cloudId}/rest/designs/1.0/bulk`,
-					payload,
-					{ headers: { Authorization: `Bearer ${token}` }, maxRedirects: 0 },
-				)
-				.catch((error: unknown) => {
-					// Axios errors include the bearer in the request config.
-					const status = axios.isAxiosError(error)
-						? error.response?.status
-						: undefined;
-					throw new Error(
-						status
-							? `Jira design gateway returned HTTP ${status}.`
-							: 'Jira design gateway request failed.',
-					);
-				});
+			const response = await axios.post<unknown>(
+				`https://api.atlassian.com/ex/jira/${cloudId}/rest/designs/1.0/bulk`,
+				payload,
+				{ headers: { Authorization: `Bearer ${token}` }, maxRedirects: 0 },
+			);
 			assertSchema(response.data, SUBMIT_DESIGNS_RESPONSE_SCHEMA);
 			return response.data;
-		}
+		}, context);
+	};
+
+	private submitDesignsLegacy = async (
+		payload: SubmitDesignsRequest,
+		connectInstallation: ConnectInstallation,
+	): Promise<SubmitDesignsResponse> => {
 		const context = {
 			baseUrl: connectInstallation.baseUrl,
 			clientKey: connectInstallation.clientKey,
