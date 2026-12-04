@@ -5,6 +5,7 @@ import {
 	ForbiddenHttpClientError,
 	HttpClientError,
 	NotFoundHttpClientError,
+	RateLimitHttpClientError,
 	UnauthorizedHttpClientError,
 } from './http-client-errors';
 import { getLogger } from './logger';
@@ -12,47 +13,53 @@ import { getLogger } from './logger';
 export const withAxiosErrorTranslation = async <T>(
 	fn: () => Promise<T>,
 	context?: unknown,
+	suppressErrorLog?: boolean,
 ) => {
 	try {
 		return await fn();
 	} catch (e: unknown) {
-		getLogger().info(
-			{ err: e, context },
-			'An HTTP request to the external system failed.',
-		);
-		throw translateAxiosError(e);
+		const error = translateAxiosError(e);
+		if (!suppressErrorLog) {
+			getLogger().info(
+				{ err: error, context },
+				'An HTTP request to the external system failed.',
+			);
+		}
+		throw error;
 	}
 };
 
 const translateAxiosError = (error: unknown): unknown => {
 	if (!isAxiosError(error)) return error;
 
-	switch (error.response?.status) {
+	const status = error.response?.status;
+	let ErrorType: typeof HttpClientError;
+	switch (status) {
 		case HttpStatusCode.BadRequest:
-			return new BadRequestHttpClientError(
-				error.message,
-				error.response.data,
-				error,
-			);
+			ErrorType = BadRequestHttpClientError;
+			break;
 		case HttpStatusCode.Unauthorized:
-			return new UnauthorizedHttpClientError(
-				error.message,
-				error.response.data,
-				error,
-			);
+			ErrorType = UnauthorizedHttpClientError;
+			break;
 		case HttpStatusCode.Forbidden:
-			return new ForbiddenHttpClientError(
-				error.message,
-				error.response.data,
-				error,
-			);
+			ErrorType = ForbiddenHttpClientError;
+			break;
 		case HttpStatusCode.NotFound:
-			return new NotFoundHttpClientError(
-				error.message,
-				error.response.data,
-				error,
-			);
+			ErrorType = NotFoundHttpClientError;
+			break;
+		case HttpStatusCode.TooManyRequests:
+			ErrorType = RateLimitHttpClientError;
+			break;
 		default:
-			return new HttpClientError(error.message, error.response?.data, error);
+			ErrorType = HttpClientError;
 	}
+	// Axios errors retain request headers in config, request and response. Do not
+	// retain the original error as a cause, including when error logging is off.
+	const message = status
+		? `Request failed with status code ${status}`
+		: 'An HTTP request failed.';
+	return Object.assign(new ErrorType(message, error.response?.data), {
+		status,
+		code: error.code,
+	});
 };

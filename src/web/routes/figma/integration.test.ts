@@ -64,7 +64,14 @@ import {
 	figmaOAuth2UserCredentialsRepository,
 	figmaTeamRepository,
 } from '../../../infrastructure/repositories';
+import {
+	claimForgeDesignSyncJob,
+	settleForgeDesignSyncJob,
+} from '../../../infrastructure/repositories/forge-design-sync-job-repository';
+import { forgeSystemTokenRepository } from '../../../infrastructure/repositories/forge-system-token-repository';
+import { prismaClient } from '../../../infrastructure/repositories/prisma-client';
 import { waitForEvent } from '../../../infrastructure/testing';
+import { processNextForgeDesignSyncJob } from '../../../jobs/forge-design-sync-worker';
 import {
 	mockFigmaGetFileEndpoint,
 	mockFigmaGetFileMetaEndpoint,
@@ -72,6 +79,10 @@ import {
 	mockJiraSubmitDesignsEndpoint,
 } from '../../testing';
 import { generateFigmaOAuth2State } from '../../testing/figma-jwt-token-mocks';
+import {
+	exampleSystemToken,
+	forgeTokenInvocation,
+} from '../../testing/forge-design-action';
 
 const FIGMA_OAUTH_API_BASE_URL = getConfig().figma.apiBaseUrl;
 
@@ -222,7 +233,19 @@ describe('/figma', () => {
 				await waitForEvent('job.handle-figma-file-update-event.succeeded');
 			});
 
-			it('should ignore if no associated designs are found for the file key', async () => {
+			it('recovers a leased team update and syncs the team name when the file has no designs', async () => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				await connectInstallationRepository.upsert({
+					...connectInstallation,
+					key: getConfig().app.key,
+					forgeInstallationId,
+				});
+				await forgeSystemTokenRepository.store(
+					forgeInstallationId,
+					uuidv4(),
+					exampleSystemToken(7200),
+					new Date(Date.now() + 7200_000),
+				);
 				const otherFileKey = generateFigmaFileKey();
 				const otherFilewebhookEventRequestBody =
 					generateFileUpdateWebhookEventRequestBody({
@@ -236,7 +259,7 @@ describe('/figma', () => {
 					baseUrl: getConfig().figma.apiBaseUrl,
 					teamId: figmaTeam.teamId,
 					response: generateGetTeamProjectsResponse({
-						name: figmaTeam.teamName,
+						name: 'Renamed team',
 					}),
 				});
 
@@ -245,7 +268,31 @@ describe('/figma', () => {
 					.send(otherFilewebhookEventRequestBody)
 					.expect(HttpStatusCode.Ok);
 
-				await waitForEvent('job.handle-figma-file-update-event.succeeded');
+				const claims = await Promise.all([
+					claimForgeDesignSyncJob(),
+					claimForgeDesignSyncJob(),
+				]);
+				const claimed = claims.filter(isNotNullOrUndefined);
+				expect(claimed).toHaveLength(1);
+				const [abandoned] = claimed;
+				const jobs = prismaClient.get().forgeDesignSyncJob;
+				await jobs.update({
+					where: { id: abandoned.id },
+					data: { availableAt: new Date(0) },
+				});
+				const reclaimed = await claimForgeDesignSyncJob();
+				expect(reclaimed?.attempt).toBe(2);
+				await settleForgeDesignSyncJob(abandoned);
+				await jobs.update({
+					where: { id: abandoned.id },
+					data: { availableAt: new Date(0) },
+				});
+				await processNextForgeDesignSyncJob();
+				expect(
+					(await figmaTeamRepository.findByWebhookId(figmaTeam.webhookId))
+						?.teamName,
+				).toBe('Renamed team');
+				expect(await jobs.count()).toBe(0);
 			});
 
 			it('should ignore if Figma file is not found', async () => {
@@ -663,11 +710,20 @@ describe('/figma', () => {
 				jest.useRealTimers();
 			});
 
-			it('should fetch and submit the associated designs to Jira', async () => {
+			it('acknowledges a migrated file update once queued and retries a failed Jira submission', async () => {
+				const forgeInstallationId = `ari:cloud:ecosystem::installation/${uuidv4()}`;
+				const { id, ...existing } = connectInstallation;
+				await connectInstallationRepository.upsert({
+					...existing,
+					key: getConfig().app.key,
+					forgeInstallationId,
+				});
+				const cloudId = uuidv4();
+				const systemToken = exampleSystemToken(7200);
 				const associatedFigmaDesigns =
 					await associatedFigmaDesignRepository.findManyByFileKeyAndConnectInstallationId(
 						fileKey,
-						connectInstallation.id,
+						id,
 					);
 				const nodeIds = associatedFigmaDesigns
 					.map(({ designId }) => designId.nodeId)
@@ -685,39 +741,69 @@ describe('/figma', () => {
 						),
 				);
 
-				mockFigmaGetFileEndpoint({
-					baseUrl: getConfig().figma.apiBaseUrl,
-					accessToken: adminFigmaOAuth2UserCredentials.accessToken,
-					fileKey: fileKey,
-					query: {
-						ids: nodeIds.join(','),
-						depth: '0',
-						node_last_modified: 'true',
-					},
-					response: fileResponse,
-				});
-				mockFigmaGetFileMetaEndpoint({
-					baseUrl: getConfig().figma.apiBaseUrl,
-					accessToken: adminFigmaOAuth2UserCredentials.accessToken,
-					fileKey: fileKey,
-					response: fileMetaResponse,
-				});
-				mockJiraSubmitDesignsEndpoint({
-					baseUrl: connectInstallation.baseUrl,
-					request: generateSubmitDesignsRequest(associatedAtlassianDesigns),
-					response: generateSuccessfulSubmitDesignsResponse(
-						associatedAtlassianDesigns.map(
-							(atlassianDesign) => atlassianDesign.id,
-						),
-					),
-				});
-
+				for (let attempt = 0; attempt < 2; attempt++) {
+					mockFigmaGetFileEndpoint({
+						baseUrl: getConfig().figma.apiBaseUrl,
+						accessToken: adminFigmaOAuth2UserCredentials.accessToken,
+						fileKey: fileKey,
+						query: {
+							ids: nodeIds.join(','),
+							depth: '0',
+							node_last_modified: 'true',
+						},
+						response: fileResponse,
+					});
+					mockFigmaGetFileMetaEndpoint({
+						baseUrl: getConfig().figma.apiBaseUrl,
+						accessToken: adminFigmaOAuth2UserCredentials.accessToken,
+						fileKey: fileKey,
+						response: fileMetaResponse,
+					});
+				}
+				const sendUpdate = () =>
+					request(app)
+						.post(buildAppUrl('figma/webhook/file').pathname)
+						.send(webhookEventRequestBody);
+				await sendUpdate().expect(HttpStatusCode.ServiceUnavailable);
+				await expect(processNextForgeDesignSyncJob()).resolves.toBe(false);
 				await request(app)
-					.post(buildAppUrl('figma/webhook/file').pathname)
-					.send(webhookEventRequestBody)
-					.expect(HttpStatusCode.Ok);
-
-				await waitForEvent('job.handle-figma-file-update-event.succeeded');
+					.post(buildAppUrl('auth/forgeSystemToken').pathname)
+					.set(
+						'Authorization',
+						forgeTokenInvocation(forgeInstallationId, cloudId),
+					)
+					.set('x-forge-oauth-system', systemToken)
+					.expect(HttpStatusCode.NoContent);
+				await sendUpdate().expect(HttpStatusCode.Ok);
+				const jobs = prismaClient.get().forgeDesignSyncJob;
+				const queued = await jobs.findFirstOrThrow();
+				expect(queued).toMatchObject({ fileKey, attempt: 0 });
+				const gatewayPath = `/ex/jira/${cloudId}/rest/designs/1.0/bulk`;
+				const unavailable = nock('https://api.atlassian.com')
+					.post(gatewayPath)
+					.reply(503);
+				await processNextForgeDesignSyncJob();
+				unavailable.done();
+				await expect(processNextForgeDesignSyncJob()).resolves.toBe(false);
+				await jobs.update({
+					where: { id: queued.id },
+					data: { availableAt: new Date(0) },
+				});
+				const gateway = nock('https://api.atlassian.com')
+					.post(
+						gatewayPath,
+						generateSubmitDesignsRequest(associatedAtlassianDesigns),
+					)
+					.matchHeader('Authorization', `Bearer ${systemToken}`)
+					.reply(
+						202,
+						generateSuccessfulSubmitDesignsResponse(
+							associatedAtlassianDesigns.map((d) => d.id),
+						),
+					);
+				await processNextForgeDesignSyncJob();
+				gateway.done();
+				expect(await jobs.count()).toBe(0);
 			});
 
 			it('should ignore if no associated designs are found for the file key', async () => {
@@ -730,12 +816,15 @@ describe('/figma', () => {
 						passcode: figmaFileWebhook.webhookPasscode,
 					});
 
+				const eventPromise = waitForEvent(
+					'job.handle-figma-file-update-event.succeeded',
+				);
 				await request(app)
 					.post(buildAppUrl('figma/webhook/file').pathname)
 					.send(otherFilewebhookEventRequestBody)
 					.expect(HttpStatusCode.Ok);
 
-				await waitForEvent('job.handle-figma-file-update-event.succeeded');
+				await eventPromise;
 			});
 
 			it('should ignore if Figma file is not found', async () => {
@@ -1015,12 +1104,15 @@ describe('/figma', () => {
 						passcode: figmaFileWebhook.webhookPasscode,
 					});
 
+				const eventPromise = waitForEvent(
+					'job.handle-figma-file-update-event.succeeded',
+				);
 				await request(app)
 					.post(buildAppUrl('figma/webhook/file').pathname)
 					.send(otherFilewebhookEventRequestBody)
 					.expect(HttpStatusCode.Ok);
 
-				await waitForEvent('job.handle-figma-file-update-event.succeeded');
+				await eventPromise;
 			});
 
 			it('should ignore if Figma file is not found', async () => {

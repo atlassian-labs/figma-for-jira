@@ -12,10 +12,14 @@ import type {
 	FigmaOAuth2CallbackRequest,
 	FigmaTeamWebhookEventRequest,
 	FigmaTeamWebhookEventResponse,
+	FigmaWebhookInfo,
 } from './types';
 
 import { buildAppUrl } from '../../../config';
+import type { ConnectInstallation } from '../../../domain/entities';
 import { getLogger } from '../../../infrastructure';
+import { connectInstallationRepository } from '../../../infrastructure/repositories';
+import { enqueueForgeDesignSync } from '../../../infrastructure/repositories/forge-design-sync-job-repository';
 import { handleFigmaFileUpdateEvent } from '../../../jobs';
 import { handleFigmaAuthorizationResponseUseCase } from '../../../usecases';
 import { requestSchemaValidationMiddleware } from '../../middleware';
@@ -29,6 +33,46 @@ const FAILURE_PAGE_RELATIVE_URL = 'static/auth-result/failure';
 
 export const figmaRouter = Router();
 
+async function acceptUpdate(
+	fileKey: string,
+	webhook: FigmaWebhookInfo,
+	res: Response<never>,
+) {
+	const id =
+		webhook.webhookType === 'team'
+			? webhook.figmaTeam.connectInstallationId
+			: webhook.figmaFileWebhook.createdBy.connectInstallationId;
+	const installation = await connectInstallationRepository.get(id);
+	if (!installation.forgeInstallationId) {
+		return acceptUpdateLegacy(fileKey, webhook, installation, res);
+	}
+	const webhookId =
+		webhook.webhookType === 'team'
+			? webhook.figmaTeam.webhookId
+			: webhook.figmaFileWebhook.webhookId;
+	const queued = await enqueueForgeDesignSync(
+		id,
+		installation.forgeInstallationId,
+		webhook.webhookType,
+		{ fileKey, webhookId },
+	);
+	return res.sendStatus(
+		queued ? HttpStatusCode.Ok : HttpStatusCode.ServiceUnavailable,
+	);
+}
+
+function acceptUpdateLegacy(
+	fileKey: string,
+	webhook: FigmaWebhookInfo,
+	installation: ConnectInstallation,
+	res: Response<never>,
+) {
+	setImmediate(
+		() => void handleFigmaFileUpdateEvent(fileKey, webhook, installation),
+	);
+	return res.sendStatus(HttpStatusCode.Ok);
+}
+
 // If a 5xx response is returned while handling a webhook, Figma will
 // retry sending the event up to 3 times at 5/30/180 minutes.
 //
@@ -37,25 +81,20 @@ figmaRouter.post(
 	'/webhook',
 	requestSchemaValidationMiddleware(FIGMA_WEBHOOK_EVENT_REQUEST_SCHEMA),
 	figmaTeamWebhookAuthMiddleware,
-	(req: FigmaTeamWebhookEventRequest, res: FigmaTeamWebhookEventResponse) => {
+	(
+		req: FigmaTeamWebhookEventRequest,
+		res: FigmaTeamWebhookEventResponse,
+		next,
+	) => {
 		const { figmaTeam } = res.locals;
 
 		switch (req.body.event_type) {
 			case 'FILE_UPDATE': {
-				// Making body its own variable so typescript is happy with the refinement
-				// we did on the discriminated union
-				const body = req.body;
-				void setImmediate(
-					() =>
-						void handleFigmaFileUpdateEvent(body, {
-							figmaTeam,
-							webhookType: 'team',
-						}),
-				);
-
-				// Immediately send a 200 back to figma, before doing any of our own
-				// async processing
-				return res.sendStatus(HttpStatusCode.Ok);
+				return void acceptUpdate(
+					req.body.file_key,
+					{ figmaTeam, webhookType: 'team' },
+					res,
+				).catch(next);
 			}
 			default:
 				return res.sendStatus(HttpStatusCode.Ok);
@@ -68,26 +107,21 @@ figmaRouter.post(
 	'/webhook/file',
 	requestSchemaValidationMiddleware(FIGMA_WEBHOOK_EVENT_REQUEST_SCHEMA),
 	figmaFileWebhookAuthMiddleware,
-	(req: FigmaFileWebhookEventRequest, res: FigmaFileWebhookEventResponse) => {
+	(
+		req: FigmaFileWebhookEventRequest,
+		res: FigmaFileWebhookEventResponse,
+		next,
+	) => {
 		const { figmaFileWebhook } = res.locals;
 
 		switch (req.body.event_type) {
 			case 'FILE_UPDATE':
 			case 'DEV_MODE_STATUS_UPDATE': {
-				// Making body its own variable so typescript is happy with the refinement
-				// we did on the discriminated union
-				const body = req.body;
-				void setImmediate(
-					() =>
-						void handleFigmaFileUpdateEvent(body, {
-							figmaFileWebhook,
-							webhookType: 'file',
-						}),
-				);
-
-				// Immediately send a 200 back to figma, before doing any of our own
-				// async processing
-				return res.sendStatus(HttpStatusCode.Ok);
+				return void acceptUpdate(
+					req.body.file_key,
+					{ figmaFileWebhook, webhookType: 'file' },
+					res,
+				).catch(next);
 			}
 			default:
 				return res.sendStatus(HttpStatusCode.Ok);

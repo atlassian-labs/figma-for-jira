@@ -3,10 +3,12 @@ import type {
 	PostWebhookResponse,
 } from '@figma/rest-api-spec';
 import axios from 'axios';
-import { withParser } from 'stream-json/filters/Filter';
+import { parser } from 'stream-json';
+import { filter } from 'stream-json/filters/Filter';
 import { streamValues } from 'stream-json/streamers/StreamValues';
 
-import type { Stream } from 'stream';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import {
 	CREATE_DEV_RESOURCE_RESPONSE_SCHEMA,
@@ -222,65 +224,56 @@ export class FigmaClient {
 				);
 			}
 
-			// Since the file json string that gets returned can be longer than the max
-			// string size allowed in node - we instead the json as a stream
-			const response = await axios.get<unknown>(url.toString(), {
+			// A file may exceed Node’s maximum string size. Filter it as it streams.
+			const response = await axios.get<Readable>(url.toString(), {
 				headers: {
 					['Authorization']: `Bearer ${accessToken}`,
 				},
 				responseType: 'stream',
 			});
-			const fileJson = await new Promise((resolve, reject) => {
-				let result: unknown = {};
-				(response.data as Stream)
-					.pipe(
-						withParser({
-							filter: (stack) => {
-								if (stack.length === 0) {
-									return false;
-								}
+			let fileJson: unknown;
+			await pipeline(
+				response.data,
+				parser(),
+				filter({
+					filter: (stack) => {
+						if (stack.length === 0) {
+							return false;
+						}
 
-								const property = stack[stack.length - 1];
-								const parentProperty = stack[stack.length - 2];
-								const grandParentProperty = stack[stack.length - 3];
+						const [property, parentProperty, grandParentProperty] = stack
+							.slice(-3)
+							.reverse();
 
-								if (parentProperty == null) {
-									return (
-										GET_FILE_RESPONSE_PROPERTIES as Set<typeof property>
-									).has(property);
-								}
+						if (parentProperty == null) {
+							return (GET_FILE_RESPONSE_PROPERTIES as Set<typeof property>).has(
+								property,
+							);
+						}
 
-								if (
-									parentProperty === 'document' ||
-									(typeof parentProperty === 'number' &&
-										grandParentProperty === 'children')
-								) {
-									return (GET_FILE_NODE_PROPERTIES as Set<typeof property>).has(
-										property,
-									);
-								}
+						if (
+							parentProperty === 'document' ||
+							(typeof parentProperty === 'number' &&
+								grandParentProperty === 'children')
+						) {
+							return (GET_FILE_NODE_PROPERTIES as Set<typeof property>).has(
+								property,
+							);
+						}
 
-								if (parentProperty === 'devStatus') {
-									return (
-										GET_FILE_NODE_DEV_STATUS_PROPERTIES as Set<typeof property>
-									).has(property);
-								}
+						if (parentProperty === 'devStatus') {
+							return (
+								GET_FILE_NODE_DEV_STATUS_PROPERTIES as Set<typeof property>
+							).has(property);
+						}
 
-								return false;
-							},
-						}),
-					)
-					.pipe(streamValues())
-					.on('data', ({ value }) => {
-						result = value;
-					})
-					.on('end', () => {
-						resolve(result);
-					})
-					.on('error', (err) => {
-						reject(err);
-					});
-			});
+						return false;
+					},
+				}),
+				streamValues().on('data', ({ value }: { value: unknown }) => {
+					fileJson = value;
+				}),
+			);
 
 			assertSchema(fileJson, GET_FILE_RESPONSE_SCHEMA);
 

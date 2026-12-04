@@ -114,6 +114,7 @@ export class ConnectInstallationRepository {
 
 	private mapToDomainModel = ({
 		id,
+		forgeInstallationId,
 		key,
 		clientKey,
 		sharedSecret,
@@ -121,6 +122,7 @@ export class ConnectInstallationRepository {
 		displayUrl,
 	}: PrismaConnectInstallation): ConnectInstallation => ({
 		id: id.toString(),
+		forgeInstallationId: forgeInstallationId ?? undefined,
 		key,
 		clientKey,
 		sharedSecret,

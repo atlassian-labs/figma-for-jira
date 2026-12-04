@@ -97,6 +97,7 @@ describe('/lifecycleEvents', () => {
 				),
 			).toEqual({
 				id: existing.id,
+				forgeInstallationId: installationId,
 				key: installedRequest.key,
 				clientKey: installedRequest.clientKey,
 				sharedSecret: upgraded.sharedSecret,

@@ -19,6 +19,7 @@ import { Duration } from '../../../common/duration';
 import { assertSchema } from '../../../common/schema-validation';
 import type { ConnectInstallation } from '../../../domain/entities';
 import { withAxiosErrorTranslation } from '../../axios-utils';
+import { forgeSystemTokenRepository } from '../../repositories/forge-system-token-repository';
 
 const TOKEN_EXPIRES_IN = Duration.ofMinutes(3);
 
@@ -40,6 +41,30 @@ class JiraClient {
 	 * @throws {HttpClientError} An error associated with specific HTTP response status codes.
 	 */
 	submitDesigns = async (
+		payload: SubmitDesignsRequest,
+		connectInstallation: ConnectInstallation,
+	): Promise<SubmitDesignsResponse> => {
+		const forgeInstallationId = connectInstallation.forgeInstallationId;
+		if (!forgeInstallationId) {
+			return this.submitDesignsLegacy(payload, connectInstallation);
+		}
+		const context = { jiraInstallationId: connectInstallation.id };
+		return withAxiosErrorTranslation(async () => {
+			const { cloudId, token } = await forgeSystemTokenRepository.get(
+				connectInstallation.id,
+				forgeInstallationId,
+			);
+			const response = await axios.post<unknown>(
+				`https://api.atlassian.com/ex/jira/${cloudId}/rest/designs/1.0/bulk`,
+				payload,
+				{ headers: { Authorization: `Bearer ${token}` }, maxRedirects: 0 },
+			);
+			assertSchema(response.data, SUBMIT_DESIGNS_RESPONSE_SCHEMA);
+			return response.data;
+		}, context);
+	};
+
+	private submitDesignsLegacy = async (
 		payload: SubmitDesignsRequest,
 		connectInstallation: ConnectInstallation,
 	): Promise<SubmitDesignsResponse> => {
