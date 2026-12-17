@@ -16,8 +16,10 @@ import type {
 } from './types';
 
 import { buildAppUrl } from '../../../config';
+import type { ConnectInstallation } from '../../../domain/entities';
 import { getLogger } from '../../../infrastructure';
 import { connectInstallationRepository } from '../../../infrastructure/repositories';
+import { enqueueForgeDesignSync } from '../../../infrastructure/repositories/forge-design-sync-job-repository';
 import { handleFigmaFileUpdateEvent } from '../../../jobs';
 import { handleFigmaAuthorizationResponseUseCase } from '../../../usecases';
 import { requestSchemaValidationMiddleware } from '../../middleware';
@@ -32,7 +34,7 @@ const FAILURE_PAGE_RELATIVE_URL = 'static/auth-result/failure';
 export const figmaRouter = Router();
 
 async function acceptUpdate(
-	body: Parameters<typeof handleFigmaFileUpdateEvent>[0],
+	fileKey: string,
 	webhook: FigmaWebhookInfo,
 	res: Response<never>,
 ) {
@@ -41,20 +43,32 @@ async function acceptUpdate(
 			? webhook.figmaTeam.connectInstallationId
 			: webhook.figmaFileWebhook.createdBy.connectInstallationId;
 	const installation = await connectInstallationRepository.get(id);
-	if (installation.forgeInstallationId) {
-		// A webhook can arrive before the first system token or during a
-		// refresh outage. Acknowledge after submission so Figma can retry.
-		const succeeded = await handleFigmaFileUpdateEvent(
-			body,
-			webhook,
-			installation,
-		);
-		return res.sendStatus(
-			succeeded ? HttpStatusCode.Ok : HttpStatusCode.ServiceUnavailable,
-		);
+	if (!installation.forgeInstallationId) {
+		return acceptUpdateLegacy(fileKey, webhook, installation, res);
 	}
+	const webhookId =
+		webhook.webhookType === 'team'
+			? webhook.figmaTeam.webhookId
+			: webhook.figmaFileWebhook.webhookId;
+	const queued = await enqueueForgeDesignSync(
+		id,
+		installation.forgeInstallationId,
+		webhook.webhookType,
+		{ fileKey, webhookId },
+	);
+	return res.sendStatus(
+		queued ? HttpStatusCode.Ok : HttpStatusCode.ServiceUnavailable,
+	);
+}
+
+function acceptUpdateLegacy(
+	fileKey: string,
+	webhook: FigmaWebhookInfo,
+	installation: ConnectInstallation,
+	res: Response<never>,
+) {
 	setImmediate(
-		() => void handleFigmaFileUpdateEvent(body, webhook, installation),
+		() => void handleFigmaFileUpdateEvent(fileKey, webhook, installation),
 	);
 	return res.sendStatus(HttpStatusCode.Ok);
 }
@@ -77,7 +91,7 @@ figmaRouter.post(
 		switch (req.body.event_type) {
 			case 'FILE_UPDATE': {
 				return void acceptUpdate(
-					req.body,
+					req.body.file_key,
 					{ figmaTeam, webhookType: 'team' },
 					res,
 				).catch(next);
@@ -104,7 +118,7 @@ figmaRouter.post(
 			case 'FILE_UPDATE':
 			case 'DEV_MODE_STATUS_UPDATE': {
 				return void acceptUpdate(
-					req.body,
+					req.body.file_key,
 					{ figmaFileWebhook, webhookType: 'file' },
 					res,
 				).catch(next);

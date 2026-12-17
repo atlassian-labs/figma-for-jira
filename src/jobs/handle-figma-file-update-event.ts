@@ -1,22 +1,21 @@
-import type {
-	WebhookDevModeStatusUpdatePayload,
-	WebhookFileUpdatePayload,
-} from '@figma/rest-api-spec';
-
 import type { ConnectInstallation } from '../domain/entities';
 import { eventBus, getLogger } from '../infrastructure';
 import { handleFigmaFileUpdateEventUseCase } from '../usecases';
 import type { FigmaWebhookInfo } from '../web/routes/figma';
 
 export const handleFigmaFileUpdateEvent = async (
-	requestBody: WebhookFileUpdatePayload | WebhookDevModeStatusUpdatePayload,
+	fileKey: string,
 	webhookInfo: FigmaWebhookInfo,
 	installation: ConnectInstallation,
 ): Promise<boolean> => {
-	const { file_key: fileKey, webhook_id: webhookId } = requestBody;
+	const webhookId =
+		webhookInfo.webhookType === 'team'
+			? webhookInfo.figmaTeam.webhookId
+			: webhookInfo.figmaFileWebhook.webhookId;
 	const logger = getLogger().child({
 		job: 'handleFigmaFileUpdateEvent',
 		webhookId,
+		fileKey,
 	});
 	try {
 		await handleFigmaFileUpdateEventUseCase.execute(
