@@ -8,6 +8,7 @@ export type ConnectInstallation = {
 	 * A surrogate key to uniquely identify the installation.
 	 */
 	id: string;
+	forgeInstallationId?: string;
 	/**
 	 * A key of the Connect App that was installed into the Atlassian Product, as it appears in the app's descriptor.
 	 */
@@ -31,9 +32,4 @@ export type ConnectInstallation = {
 	displayUrl: string;
 };
 
-export type ConnectInstallationCreateParams = Omit<
-	ConnectInstallation,
-	'id'
-> & {
-	forgeInstallationId?: string;
-};
+export type ConnectInstallationCreateParams = Omit<ConnectInstallation, 'id'>;

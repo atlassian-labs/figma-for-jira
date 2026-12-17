@@ -20,7 +20,6 @@ import {
 import { jiraService } from '../infrastructure/jira';
 import {
 	associatedFigmaDesignRepository,
-	connectInstallationRepository,
 	figmaTeamRepository,
 } from '../infrastructure/repositories';
 import type { FigmaWebhookInfo } from '../web/routes/figma';
@@ -29,9 +28,6 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 	describe('file webhook', () => {
 		it('should handle file webhook events', async () => {
 			const connectInstallation = generateConnectInstallation();
-			jest
-				.spyOn(connectInstallationRepository, 'get')
-				.mockResolvedValue(connectInstallation);
 
 			const figmaFileWebhook = generateFigmaFileWebhook({
 				createdBy: {
@@ -77,6 +73,7 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 			await handleFigmaFileUpdateEventUseCase.execute(
 				{ figmaFileWebhook, webhookType: 'file' },
 				fileKey,
+				connectInstallation,
 			);
 
 			expect(figmaService.getAvailableDesignsFromSameFile).toHaveBeenCalledWith(
@@ -116,7 +113,11 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				figmaTeam,
 				webhookType: 'team',
 			};
-			await handleFigmaFileUpdateEventUseCase.execute(webhookInfo, fileKey);
+			await handleFigmaFileUpdateEventUseCase.execute(
+				webhookInfo,
+				fileKey,
+				connectInstallation,
+			);
 
 			expect(figmaTeamRepository.updateAuthStatus).toHaveBeenCalledWith(
 				figmaTeam.id,
@@ -134,9 +135,6 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 			jest.spyOn(figmaService, 'getTeamName').mockRejectedValue(new Error());
 			jest.spyOn(figmaTeamRepository, 'updateAuthStatus').mockResolvedValue();
 			jest
-				.spyOn(connectInstallationRepository, 'get')
-				.mockResolvedValue(connectInstallation);
-			jest
 				.spyOn(
 					associatedFigmaDesignRepository,
 					'findManyByFileKeyAndConnectInstallationId',
@@ -151,7 +149,11 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				figmaTeam,
 				webhookType: 'team',
 			};
-			await handleFigmaFileUpdateEventUseCase.execute(webhookInfo, fileKey);
+			await handleFigmaFileUpdateEventUseCase.execute(
+				webhookInfo,
+				fileKey,
+				connectInstallation,
+			);
 
 			expect(figmaTeamRepository.updateAuthStatus).not.toHaveBeenCalled();
 			expect(jiraService.submitDesigns).toHaveBeenCalledWith(
@@ -174,9 +176,6 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				.spyOn(figmaTeamRepository, 'updateTeamName')
 				.mockRejectedValue(new Error('update team name error'));
 			jest
-				.spyOn(connectInstallationRepository, 'get')
-				.mockResolvedValue(connectInstallation);
-			jest
 				.spyOn(
 					associatedFigmaDesignRepository,
 					'findManyByFileKeyAndConnectInstallationId',
@@ -191,7 +190,11 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				figmaTeam,
 				webhookType: 'team',
 			};
-			await handleFigmaFileUpdateEventUseCase.execute(webhookInfo, fileKey);
+			await handleFigmaFileUpdateEventUseCase.execute(
+				webhookInfo,
+				fileKey,
+				connectInstallation,
+			);
 
 			expect(jiraService.submitDesigns).toHaveBeenCalledWith(
 				associatedAtlassianDesigns,
@@ -204,9 +207,6 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				.spyOn(figmaService, 'getTeamName')
 				.mockResolvedValue(figmaTeam.teamName);
 			jest.spyOn(figmaTeamRepository, 'updateTeamName').mockResolvedValue();
-			jest
-				.spyOn(connectInstallationRepository, 'get')
-				.mockResolvedValue(connectInstallation);
 			jest
 				.spyOn(
 					associatedFigmaDesignRepository,
@@ -222,7 +222,11 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				figmaTeam,
 				webhookType: 'team',
 			};
-			await handleFigmaFileUpdateEventUseCase.execute(webhookInfo, fileKey);
+			await handleFigmaFileUpdateEventUseCase.execute(
+				webhookInfo,
+				fileKey,
+				connectInstallation,
+			);
 
 			expect(figmaTeamRepository.updateAuthStatus).toHaveBeenCalledWith(
 				figmaTeam.id,
@@ -236,9 +240,6 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				.spyOn(figmaService, 'getTeamName')
 				.mockRejectedValue(figmaTeam.teamName);
 			jest.spyOn(figmaTeamRepository, 'updateAuthStatus').mockResolvedValue();
-			jest
-				.spyOn(connectInstallationRepository, 'get')
-				.mockResolvedValue(connectInstallation);
 			jest
 				.spyOn(
 					associatedFigmaDesignRepository,
@@ -255,7 +256,11 @@ describe('handleFigmaFileUpdateEventUseCase', () => {
 				webhookType: 'team',
 			};
 			await expect(
-				handleFigmaFileUpdateEventUseCase.execute(webhookInfo, fileKey),
+				handleFigmaFileUpdateEventUseCase.execute(
+					webhookInfo,
+					fileKey,
+					connectInstallation,
+				),
 			).rejects.toStrictEqual(error);
 			expect(jiraService.submitDesigns).not.toHaveBeenCalled();
 		});

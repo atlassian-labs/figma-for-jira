@@ -5,6 +5,8 @@ export type Config = {
 		readonly baseUrl: URL;
 		readonly key: string;
 		readonly forgeAppId: string;
+		readonly forgeEnvironment: string;
+		readonly forgeTokenEncryptionKey: string;
 	};
 	readonly server: {
 		readonly port: number;
@@ -44,6 +46,11 @@ export const getConfig = (): Config => {
 				baseUrl: new URL(readEnvVarString('APP_URL')),
 				key: readEnvVarString('APP_KEY'),
 				forgeAppId: readEnvVarString('FORGE_APP_ID', ''),
+				forgeEnvironment: readEnvVarString('FORGE_ENVIRONMENT', 'PRODUCTION'),
+				forgeTokenEncryptionKey: readEnvVarString(
+					'FORGE_TOKEN_ENCRYPTION_KEY',
+					'',
+				),
 			},
 			server: {
 				port: readEnvVarInt('SERVER_PORT'),

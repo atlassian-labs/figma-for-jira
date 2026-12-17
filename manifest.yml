@@ -43,7 +43,24 @@ modules:
         endpoint: onEntityAssociated
       onEntityDisassociated:
         endpoint: onEntityDisassociated
+  scheduledTrigger:
+    - key: refresh-jira-design-token
+      endpoint: jira-design-token
+      interval: hour
+  trigger:
+    - key: seed-jira-design-token
+      endpoint: jira-design-token
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
   endpoint:
+    - key: jira-design-token
+      remote: connect
+      route:
+        path: ${CONNECT_ROUTES_PATH}auth/forgeSystemToken
+      auth:
+        appSystemToken:
+          enabled: true
     - key: checkAuth
       remote: connect
       route:
@@ -89,6 +106,8 @@ connectModules:
 
 permissions:
   scopes:
+    - read:app-system-token
+    - write:design:jira
     - read:connect-jira
     - write:connect-jira
     - delete:connect-jira

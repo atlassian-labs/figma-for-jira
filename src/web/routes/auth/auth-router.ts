@@ -1,6 +1,7 @@
 import type { NextFunction } from 'express';
 import { Router } from 'express';
 
+import { receiveForgeSystemToken } from './receive-forge-system-token';
 import { CHECK_AUTH_REQUEST_SCHEMA } from './schemas';
 import type {
 	CheckAuthRequest,
@@ -15,6 +16,10 @@ import { requestSchemaValidationMiddleware } from '../../middleware';
 import { authenticateDesignAction } from '../../middleware/jira/design-action-authentication';
 
 export const authRouter = Router();
+
+authRouter.post('/forgeSystemToken', (req, res, next) => {
+	void receiveForgeSystemToken(req, res).catch(next);
+});
 
 /**
  * Checks whether the given Atlassian user is authorized to call Figma API.

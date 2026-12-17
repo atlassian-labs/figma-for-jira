@@ -1,5 +1,5 @@
 import { uniqueWith } from '../common/array-utils';
-import type { ConnectUserInfo } from '../domain/entities';
+import type { ConnectInstallation, ConnectUserInfo } from '../domain/entities';
 import { FigmaTeamAuthStatus } from '../domain/entities';
 import { getLogger } from '../infrastructure';
 import {
@@ -9,7 +9,6 @@ import {
 import { jiraService } from '../infrastructure/jira';
 import {
 	associatedFigmaDesignRepository,
-	connectInstallationRepository,
 	figmaTeamRepository,
 } from '../infrastructure/repositories';
 import type { FigmaWebhookInfo } from '../web/routes/figma';
@@ -18,6 +17,7 @@ export const handleFigmaFileUpdateEventUseCase = {
 	execute: async (
 		webhookInfo: FigmaWebhookInfo,
 		fileKey: string,
+		connectInstallation: ConnectInstallation,
 	): Promise<void> => {
 		switch (webhookInfo.webhookType) {
 			case 'team': {
@@ -42,7 +42,7 @@ export const handleFigmaFileUpdateEventUseCase = {
 				try {
 					await syncDesignsToJira(
 						fileKey,
-						figmaTeam.connectInstallationId,
+						connectInstallation,
 						figmaTeam.adminInfo,
 					);
 				} catch (e: unknown) {
@@ -62,7 +62,7 @@ export const handleFigmaFileUpdateEventUseCase = {
 				const figmaFileWebhook = webhookInfo.figmaFileWebhook;
 				return await syncDesignsToJira(
 					fileKey,
-					figmaFileWebhook.createdBy.connectInstallationId,
+					connectInstallation,
 					figmaFileWebhook.createdBy,
 				);
 			}
@@ -72,16 +72,14 @@ export const handleFigmaFileUpdateEventUseCase = {
 
 async function syncDesignsToJira(
 	fileKey: string,
-	connectInstallationId: string,
+	connectInstallation: ConnectInstallation,
 	adminInfo: ConnectUserInfo,
 ): Promise<void> {
-	const [connectInstallation, associatedFigmaDesigns] = await Promise.all([
-		connectInstallationRepository.get(connectInstallationId),
-		associatedFigmaDesignRepository.findManyByFileKeyAndConnectInstallationId(
+	const associatedFigmaDesigns =
+		await associatedFigmaDesignRepository.findManyByFileKeyAndConnectInstallationId(
 			fileKey,
-			connectInstallationId,
-		),
-	]);
+			connectInstallation.id,
+		);
 
 	if (!associatedFigmaDesigns.length) return;
 
