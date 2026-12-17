@@ -19,7 +19,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const issueId = generateJiraIssueId();
 			const issue = generateJiraIssue({ id: issueId });
 			const figmaDesignId = generateFigmaDesignIdentifier();
-			jest.spyOn(jiraService, 'getIssue').mockResolvedValue(issue);
+			jest.spyOn(jiraService, 'getIssueForUser').mockResolvedValue(issue);
 			jest
 				.spyOn(figmaService, 'tryCreateDevResourceForJiraIssue')
 				.mockResolvedValue();
@@ -52,7 +52,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const atlassianUserId = uuidv4();
 			const issueId = generateJiraIssueId();
 			const figmaDesignId = generateFigmaDesignIdentifier();
-			jest.spyOn(jiraService, 'getIssue').mockResolvedValue(null);
+			jest.spyOn(jiraService, 'getIssueForUser').mockResolvedValue(null);
 			jest.spyOn(figmaService, 'tryCreateDevResourceForJiraIssue');
 
 			await figmaBackwardIntegrationServiceV2.tryCreateDevResourceForJiraIssue({
@@ -73,7 +73,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const issueId = generateJiraIssueId();
 			const issue = generateJiraIssue({ id: issueId });
 			const figmaDesignId = generateFigmaDesignIdentifier();
-			jest.spyOn(jiraService, 'getIssue').mockResolvedValue(issue);
+			jest.spyOn(jiraService, 'getIssueForUser').mockResolvedValue(issue);
 			jest
 				.spyOn(figmaService, 'tryCreateDevResourceForJiraIssue')
 				.mockRejectedValue(new UnauthorizedFigmaServiceError());
@@ -94,7 +94,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const issueId = generateJiraIssueId();
 			const figmaDesignId = generateFigmaDesignIdentifier();
 			const error = new Error('Unexpected error');
-			jest.spyOn(jiraService, 'getIssue').mockRejectedValue(error);
+			jest.spyOn(jiraService, 'getIssueForUser').mockRejectedValue(error);
 
 			await expect(
 				figmaBackwardIntegrationServiceV2.tryCreateDevResourceForJiraIssue({
@@ -114,7 +114,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const issueId = generateJiraIssueId();
 			const issue = generateJiraIssue({ id: issueId });
 			const figmaDesignId = generateFigmaDesignIdentifier();
-			jest.spyOn(jiraService, 'getIssue').mockResolvedValue(issue);
+			jest.spyOn(jiraService, 'getIssueForUser').mockResolvedValue(issue);
 			jest.spyOn(figmaService, 'tryDeleteDevResource').mockResolvedValue();
 
 			await figmaBackwardIntegrationServiceV2.tryDeleteDevResourceForJiraIssue({
@@ -142,7 +142,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const atlassianUserId = uuidv4();
 			const issueId = generateJiraIssueId();
 			const figmaDesignId = generateFigmaDesignIdentifier();
-			jest.spyOn(jiraService, 'getIssue').mockResolvedValue(null);
+			jest.spyOn(jiraService, 'getIssueForUser').mockResolvedValue(null);
 			jest.spyOn(figmaService, 'tryDeleteDevResource');
 
 			await figmaBackwardIntegrationServiceV2.tryDeleteDevResourceForJiraIssue({
@@ -161,7 +161,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const issueId = generateJiraIssueId();
 			const issue = generateJiraIssue({ id: issueId });
 			const figmaDesignId = generateFigmaDesignIdentifier();
-			jest.spyOn(jiraService, 'getIssue').mockResolvedValue(issue);
+			jest.spyOn(jiraService, 'getIssueForUser').mockResolvedValue(issue);
 			jest
 				.spyOn(figmaService, 'tryDeleteDevResource')
 				.mockRejectedValue(new UnauthorizedFigmaServiceError());
@@ -182,7 +182,7 @@ describe('FigmaBackwardIntegrationServiceV2', () => {
 			const issueId = generateJiraIssueId();
 			const figmaDesignId = generateFigmaDesignIdentifier();
 			const error = new Error('Unexpected error');
-			jest.spyOn(jiraService, 'getIssue').mockRejectedValue(error);
+			jest.spyOn(jiraService, 'getIssueForUser').mockRejectedValue(error);
 
 			await expect(
 				figmaBackwardIntegrationServiceV2.tryDeleteDevResourceForJiraIssue({

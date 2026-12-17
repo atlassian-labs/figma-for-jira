@@ -50,8 +50,10 @@ export type SubmitDesignsResponse = {
 export type CheckPermissionsRequest = {
 	readonly accountId: string;
 	readonly globalPermissions?: string[];
+	readonly projectPermissions?: { permissions: string[]; issues: number[] }[];
 };
 
 export type CheckPermissionsResponse = {
 	readonly globalPermissions: string[];
+	readonly projectPermissions?: { permission: string; issues: number[] }[];
 };

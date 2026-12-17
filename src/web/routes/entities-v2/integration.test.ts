@@ -56,9 +56,32 @@ import {
 	mockFigmaGetDevResourcesEndpoint,
 	mockFigmaGetFileEndpoint,
 	mockFigmaGetFileMetaEndpoint,
+	mockJiraCheckPermissionsEndpoint,
 	mockJiraGetIssueEndpoint,
 } from '../../testing';
 import { forgeDesignActionAuthorization } from '../../testing/forge-design-action';
+
+function mockBrowseIssuePermission(
+	baseUrl: string,
+	accountId: string,
+	issueId: string,
+	granted = true,
+) {
+	const id = Number(issueId);
+	mockJiraCheckPermissionsEndpoint({
+		baseUrl,
+		request: {
+			accountId,
+			projectPermissions: [{ permissions: ['BROWSE_PROJECTS'], issues: [id] }],
+		},
+		response: {
+			globalPermissions: [],
+			projectPermissions: [
+				{ permission: 'BROWSE_PROJECTS', issues: granted ? [id] : [] },
+			],
+		},
+	});
+}
 
 describe('/entities', () => {
 	describe('/getEntityByUrl', () => {
@@ -409,6 +432,11 @@ describe('/entities', () => {
 				accessToken: figmaUserCredentials.accessToken,
 				response: figmaFileMetaResponse,
 			});
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId: issue.id,
@@ -482,6 +510,11 @@ describe('/entities', () => {
 				accessToken: figmaUserCredentials.accessToken,
 				response: figmaFileMetaResponse,
 			});
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId: issue.id,
@@ -599,6 +632,11 @@ describe('/entities', () => {
 				accessToken: figmaUserCredentials.accessToken,
 				response: figmaFileMetaResponse,
 			});
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issueId,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId,
@@ -648,12 +686,6 @@ describe('/entities', () => {
 				nodeId: undefined,
 			});
 
-			mockJiraGetIssueEndpoint({
-				baseUrl: connectInstallation.baseUrl,
-				issueId: issue.id,
-				response: issue,
-			});
-
 			await request(app)
 				.put(buildAppUrl('entities/onEntityAssociated').pathname)
 				.send(
@@ -680,9 +712,16 @@ describe('/entities', () => {
 			});
 		});
 
-		it('should handle when app is not authorised to view the Issue', async () => {
+		it('should handle when the user cannot browse the issue', async () => {
 			const connectInstallation = await connectInstallationRepository.upsert(
 				generateConnectInstallationCreateParams(),
+			);
+			const atlassianUserId = uuidv4();
+			await figmaOAuth2UserCredentialsRepository.upsert(
+				generateFigmaOAuth2UserCredentialCreateParams({
+					atlassianUserId,
+					connectInstallationId: connectInstallation.id,
+				}),
 			);
 			const issue = generateJiraIssue();
 			const issueAri = generateJiraIssueAri({ issueId: issue.id });
@@ -690,11 +729,14 @@ describe('/entities', () => {
 				nodeId: undefined,
 			});
 
-			mockJiraGetIssueEndpoint({
-				baseUrl: connectInstallation.baseUrl,
-				issueId: issue.id,
-				status: HttpStatusCode.NotFound,
-			});
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+				false,
+			);
+			mockFigmaCreateWebhookEndpoint({ baseUrl: getConfig().figma.apiBaseUrl });
+			mockFigmaCreateWebhookEndpoint({ baseUrl: getConfig().figma.apiBaseUrl });
 
 			await request(app)
 				.put(buildAppUrl('entities/onEntityAssociated').pathname)
@@ -703,6 +745,7 @@ describe('/entities', () => {
 						issueId: issue.id,
 						issueAri,
 						entityId: figmaDesignId.toAtlassianDesignId(),
+						userId: atlassianUserId,
 					}),
 				)
 				.set(
@@ -750,6 +793,11 @@ describe('/entities', () => {
 				accessToken: figmaUserCredentials.accessToken,
 				status: HttpStatusCode.Forbidden,
 			});
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId: issue.id,
@@ -833,6 +881,11 @@ describe('/entities', () => {
 				accessToken: figmaUserCredentials.accessToken,
 				response: figmaFileMetaResponse,
 			});
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId: issue.id,
@@ -941,6 +994,11 @@ describe('/entities', () => {
 					connectInstallationId: connectInstallation.id,
 				});
 
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId: issue.id,
@@ -1014,6 +1072,11 @@ describe('/entities', () => {
 					connectInstallationId: connectInstallation.id,
 				});
 
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issueId,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId,
@@ -1066,12 +1129,6 @@ describe('/entities', () => {
 					connectInstallationId: connectInstallation.id,
 				});
 
-			mockJiraGetIssueEndpoint({
-				baseUrl: connectInstallation.baseUrl,
-				issueId: issue.id,
-				response: issue,
-			});
-
 			await request(app)
 				.put(buildAppUrl('entities/onEntityDisassociated').pathname)
 				.send(
@@ -1094,7 +1151,7 @@ describe('/entities', () => {
 			);
 		});
 
-		it('should handle when app is not authorised to view the Issue', async () => {
+		it('should handle when the user cannot browse the issue', async () => {
 			const connectInstallation = await connectInstallationRepository.upsert(
 				generateConnectInstallationCreateParams(),
 			);
@@ -1107,7 +1164,6 @@ describe('/entities', () => {
 			);
 			const issue = generateJiraIssue();
 			const issueAri = generateJiraIssueAri({ issueId: issue.id });
-			const devResourceId = uuidv4();
 			const figmaDesignId = generateFigmaDesignIdentifier({
 				nodeId: undefined,
 			});
@@ -1118,28 +1174,12 @@ describe('/entities', () => {
 					connectInstallationId: connectInstallation.id,
 				});
 
-			mockJiraGetIssueEndpoint({
-				baseUrl: connectInstallation.baseUrl,
-				issueId: issue.id,
-				response: issue,
-			});
-			mockFigmaGetDevResourcesEndpoint({
-				baseUrl: getConfig().figma.apiBaseUrl,
-				fileKey: figmaDesignId.fileKey,
-				nodeId: '0:0',
-				response: generateGetDevResourcesResponse({
-					id: devResourceId,
-					url: generateJiraIssueUrl({
-						baseUrl: connectInstallation.baseUrl,
-						key: issue.key,
-					}).toString(),
-				}),
-			});
-			mockFigmaDeleteDevResourcesEndpoint({
-				baseUrl: getConfig().figma.apiBaseUrl,
-				fileKey: figmaDesignId.fileKey,
-				devResourceId,
-			});
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+				false,
+			);
 
 			await request(app)
 				.put(buildAppUrl('entities/onEntityDisassociated').pathname)
@@ -1188,6 +1228,11 @@ describe('/entities', () => {
 					connectInstallationId: connectInstallation.id,
 				});
 
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId: issue.id,
@@ -1252,6 +1297,11 @@ describe('/entities', () => {
 				nodeId: undefined,
 			});
 
+			mockBrowseIssuePermission(
+				connectInstallation.baseUrl,
+				atlassianUserId,
+				issue.id,
+			);
 			mockJiraGetIssueEndpoint({
 				baseUrl: connectInstallation.baseUrl,
 				issueId: issue.id,
